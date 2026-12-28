@@ -161,12 +161,10 @@ func (s *Supervisor) loop(ctx context.Context, name string) {
 			for _, d := range []string{"private", "lock", "cache", "pid", "log"} {
 				_ = os.MkdirAll(filepath.Join(s.StateDir, d), 0o755)
 			}
-			args = append(args,
-				"--private-dir="+filepath.Join(s.StateDir, "private"),
-				"--lockdir="+filepath.Join(s.StateDir, "lock"),
-				"--cachedir="+filepath.Join(s.StateDir, "cache"),
-				"--piddir="+filepath.Join(s.StateDir, "pid"),
-				"--log-basename="+filepath.Join(s.StateDir, "log"))
+			// Samba 4.22 rejects --private-dir/--lockdir/--cachedir/--piddir/
+			// --log-basename ("unknown option"), so smbd and nmbd exited at once.
+			// Use Samba's default state directories and log to stdout for Docker.
+			args = append(args, "--debug-stdout")
 		}
 		cmd := exec.Command(name, args...)
 		cmd.Stdout = os.Stdout

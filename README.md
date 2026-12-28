@@ -1,0 +1,141 @@
+# LanDisc
+
+Open-source multi-ISO network CD-ROM server for MS-DOS, Windows, Classic Mac OS, and modern macOS with client-side hot-swapping.
+
+LanDisc turns a folder of disc images into a virtual multi-disc changer. It has eight slots by default (`disc1` to `disc8`), and each slot can hold a different ISO at the same time. Clients see each slot as a normal network folder. You can swap, load, or eject the disc in any slot from the client itself, even from plain MS-DOS.
+
+LanDisc reads ISO 9660, Joliet, and Rock Ridge images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
+
+> Status: Phase 1 MVP. ISO 9660 / Joliet / Rock Ridge images, SMB via Samba, and all four swap control surfaces work. Classic Mac HFS/HFS+ views, UDF, BIN/CUE, AFP, and iSCSI CD-ROM are planned next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Quickstart (Docker)
+
+```sh
+git clone https://github.com/CraZyP-industries/landisc.git
+cd landisc
+mkdir -p isos cache
+cp examples/landisc.yaml landisc.yaml
+cp /path/to/your/*.iso isos/        # subfolders such as isos/dos/ are fine
+docker compose up -d --build
+```
+
+Then open `http://<server>:8080/` and map `\\<server>\disc1` from a client.
+
+Host networking is the default in `compose.yml` because DOS and Windows 9x find `\\LANDISC` by NetBIOS broadcast, which does not cross a Docker bridge. If you use bridge networking, connect by IP address instead.
+
+## Quickstart (binary)
+
+```sh
+go build -o landiscd ./cmd/landiscd
+LANDISC_LIBRARY_PATH=$PWD/isos LANDISC_SERVER_DATA_DIR=$PWD/cache LANDISC_SMB_ENABLED=false ./landiscd serve
+```
+
+Install Samba (`smbd` and `nmbd`) and leave SMB enabled to serve shares. LanDisc writes its own `smb.conf` under the data directory and supervises Samba.
+
+Useful commands:
+
+| Command | What it does |
+|---|---|
+| `landiscd serve --config landisc.yaml` | Run the server |
+| `landiscd scan --config landisc.yaml` | List indexed images |
+| `landiscd smbconf --config landisc.yaml` | Print the generated `smb.conf` |
+| `landiscd config check --config landisc.yaml` | Validate and print the effective config |
+| `landiscd slot list \| load <slot> <image> \| eject <slot>` | Control a running server through its API |
+| `landiscd healthcheck` | Exit 0 when the HTTP server answers |
+
+## Shares
+
+| Share | Access | Contents |
+|---|---|---|
+| `disc1` .. `disc8` | read-only, guest | The disc currently loaded in that slot |
+| `landisc` | read-only, guest | All slots as subfolders |
+| `images` | read-only, guest | The raw ISO files in the library |
+| `_LANDISC` | writable, guest | Control folder for swapping discs |
+
+The generated `smb.conf` allows SMB1 (CORE, LANMAN, NT1) for DOS and Windows 9x and SMB2/3 for modern clients.
+
+## Swapping discs from the client
+
+All four control surfaces call the same slot engine.
+
+### 1. Legacy web UI (HTML 3.2, no JavaScript)
+
+Open `http://<server>:8080/` or `http://<server>:8080/legacy`. Pick **Change** next to a slot, choose an image, and press **Load** or **Eject**. Works in IE 3 on Windows 95, Netscape on Mac OS 8, and Lynx or Arachne on DOS.
+
+### 2. Modern web UI and REST API
+
+The modern UI is at `http://<server>:8080/ui`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/v1/status` | Version, uptime, services, slot count |
+| GET | `/api/v1/images` | Library images (`?q=`, `?platform=`) |
+| GET | `/api/v1/slots` | All slots |
+| GET | `/api/v1/slots/{slot}` | One slot |
+| POST | `/api/v1/slots/{slot}/load` | Load an image: `{"image":"dos/doom2.iso"}` or `image=` form field |
+| POST | `/api/v1/slots/{slot}/eject` | Eject a slot |
+
+```sh
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"image":"dos/doom2.iso"}' http://landisc:8080/api/v1/slots/disc1/load
+```
+
+### 3. Telnet menu (port 2323)
+
+```sh
+telnet landisc 2323
+```
+
+Use the numbered menu (`L` load, `E` eject, `B` browse, `S` status, `Q` quit), or type one-line commands:
+
+```text
+LIST
+STATUS
+LOAD 1 dos/doom2.iso
+LOAD disc2 #3
+EJECT 1
+QUIT
+```
+
+Slots can be named (`disc1`) or numbered (`1`). Images can be a path, a unique file name, or a library number such as `#3`.
+
+### 4. `_LANDISC` control folder (for pure MS-DOS)
+
+Map the writable control share, for example `NET USE Z: \\LANDISC\_LANDISC`.
+
+- Edit `Z:\COMMAND.TXT` in DOS `EDIT`, write one command per line (`LOAD disc1 dos/doom2.iso`), and save. LanDisc runs the commands, writes the outcome to `RESULT.TXT`, and resets `COMMAND.TXT`.
+- Or copy a marker from `Z:\PICK` into `Z:\SLOTS\DISC1` to load that image, for example `COPY Z:\PICK\0002-DOOM2.ISO Z:\SLOTS\DISC1`. Create `Z:\SLOTS\DISC1\EJECT.TXT` to eject.
+- Or use the batch helper shipped in the share: `LANDISC LOAD 1 DOOM2.ISO`, `LANDISC EJECT 1`, `LANDISC STATUS`. Source: [dos/LANDISC.BAT](dos/LANDISC.BAT).
+
+`STATUS.TXT` and `LIBRARY.TXT` in the share show the current slots and the numbered library.
+
+## Client guides
+
+**MS-DOS (Microsoft Network Client 3.0).** Map a slot with `NET USE E: \\LANDISC\DISC1`, or use the IP address if NetBIOS names do not resolve. Swap discs with the `_LANDISC` share or `LANDISC.BAT`. Games that need a real CD-ROM drive letter can use the `images` share with `SHSUCDHD` and `SHSUCDX`.
+
+**Windows 95/98/ME.** Map `\\LANDISC\disc1` to a drive letter. Swap with the HTML 3.2 UI in Internet Explorer, the built-in Telnet client, or the `_LANDISC` share.
+
+**Windows 2000/XP.** Same as Windows 9x. The web UI works in IE 5/6.
+
+**Windows 7/10/11.** Use SMB2/3 and the modern UI. Modern Windows turns off guest logons by default, so enable insecure guest logons or connect with a user account.
+
+**Classic Mac OS 8/9.** Phase 1 serves Macs over HTTP (`http://<server>:8080/slots/disc1/`) and through the HTML 3.2 UI in Netscape or IE. AFP serving of Mac disc views is planned for Phase 2. Macs with an SMB client can also use the shares.
+
+**Mac OS X and modern macOS.** Connect with `smb://<server>/disc1` in Finder, use the modern UI, or download raw ISOs from `http://<server>:8080/images/`.
+
+After any swap, refresh the folder on the client (F5 in Windows Explorer, or reopen the folder on a Mac), because clients cache directory listings.
+
+## Configuration
+
+See [examples/landisc.yaml](examples/landisc.yaml). Environment variables override the file, for example `LANDISC_SLOTS_COUNT=4`, `LANDISC_LIBRARY_PATH=/isos`, `LANDISC_SMB_ENABLED=false`.
+
+## Development
+
+```sh
+go test -race ./...
+go build ./cmd/landiscd
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE). Copyright (c) 2026 CraZyP Industries LLC.

@@ -1,0 +1,21 @@
+services:
+  landisc:
+    image: ghcr.io/crazyp-industries/landisc:latest
+    build: .
+    container_name: landisc
+    restart: unless-stopped
+    # Recommended on Linux: host networking lets NetBIOS broadcasts (UDP 137/138)
+    # reach DOS and Win9x clients, so \\LANDISC resolves and browsing works.
+    network_mode: host
+    volumes:
+      - ./isos:/library:ro
+      - ./cache:/var/lib/landisc
+      - ./landisc.yaml:/etc/landisc/landisc.yaml:ro
+    # With bridge networking instead, drop network_mode and publish ports:
+    # ports:
+    #   - "445:445"
+    #   - "139:139"
+    #   - "137:137/udp"
+    #   - "138:138/udp"
+    #   - "8080:8080"
+    #   - "2323:2323"

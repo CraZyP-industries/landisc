@@ -1,0 +1,9 @@
+/landiscd
+/bin/
+*.test
+*.out
+/library/
+/state/
+/isos/
+/cache/
+.DS_Store

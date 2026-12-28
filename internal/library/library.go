@@ -1,0 +1,158 @@
+// Package library scans the read-only image library and indexes disc images.
+package library
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/CraZyP-industries/landisc/internal/iso9660"
+)
+
+// Image is one indexed disc image.
+type Image struct {
+	Index    int       `json:"index"` // 1-based library number
+	Path     string    `json:"path"`  // library-relative, slash separated
+	Size     int64     `json:"size"`
+	ModTime  time.Time `json:"mtime"`
+	Format   string    `json:"format"`
+	Label    string    `json:"label"`
+	Platform string    `json:"platform,omitempty"`
+}
+
+// Library is a thread-safe index of images under a root directory.
+type Library struct {
+	root string
+
+	mu     sync.RWMutex
+	images []Image
+}
+
+func New(root string) *Library { return &Library{root: root} }
+
+func (l *Library) Root() string { return l.root }
+
+var imageExt = map[string]bool{".iso": true}
+
+// Rescan walks the library tree.
+func (l *Library) Rescan() error {
+	var imgs []Image
+	root := l.root
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if p == root {
+				return err
+			}
+			return nil
+		}
+		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		if !imageExt[strings.ToLower(filepath.Ext(p))] {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		img := Image{Path: rel, Size: info.Size(), ModTime: info.ModTime()}
+		if im, err := iso9660.Open(p); err == nil {
+			img.Format = im.Format()
+			img.Label = im.Label()
+			im.Close()
+		} else {
+			img.Format = "unknown"
+		}
+		if i := strings.IndexByte(rel, '/'); i > 0 {
+			img.Platform = strings.ToLower(rel[:i])
+		}
+		imgs = append(imgs, img)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	sort.Slice(imgs, func(i, j int) bool { return strings.ToLower(imgs[i].Path) < strings.ToLower(imgs[j].Path) })
+	for i := range imgs {
+		imgs[i].Index = i + 1
+	}
+	l.mu.Lock()
+	l.images = imgs
+	l.mu.Unlock()
+	return nil
+}
+
+// List returns a copy of the index.
+func (l *Library) List() []Image {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	return append([]Image(nil), l.images...)
+}
+
+// Resolve turns a user-supplied image reference into a library image.
+// Accepted forms: library-relative path ("dos/doom2.iso"), "#12" or "12" (library
+// number), or a bare file name if it is unique.
+func (l *Library) Resolve(ref string) (Image, string, error) {
+	ref = strings.TrimSpace(ref)
+	ref = strings.Trim(ref, "\"")
+	if ref == "" {
+		return Image{}, "", fmt.Errorf("no image specified")
+	}
+	imgs := l.List()
+	num := strings.TrimPrefix(ref, "#")
+	if n, err := strconv.Atoi(num); err == nil && (strings.HasPrefix(ref, "#") || !strings.Contains(ref, ".")) {
+		if n < 1 || n > len(imgs) {
+			return Image{}, "", fmt.Errorf("library number %d out of range (1-%d)", n, len(imgs))
+		}
+		img := imgs[n-1]
+		return img, filepath.Join(l.root, filepath.FromSlash(img.Path)), nil
+	}
+	clean := filepath.ToSlash(filepath.Clean(strings.ReplaceAll(ref, "\\", "/")))
+	clean = strings.TrimPrefix(clean, "/")
+	if clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
+		return Image{}, "", fmt.Errorf("invalid image path %q", ref)
+	}
+	for _, img := range imgs {
+		if img.Path == clean || strings.EqualFold(img.Path, clean) {
+			return img, filepath.Join(l.root, filepath.FromSlash(img.Path)), nil
+		}
+	}
+	// bare filename match
+	if !strings.Contains(clean, "/") {
+		var match []Image
+		for _, img := range imgs {
+			if strings.EqualFold(filepath.Base(img.Path), clean) {
+				match = append(match, img)
+			}
+		}
+		if len(match) == 1 {
+			return match[0], filepath.Join(l.root, filepath.FromSlash(match[0].Path)), nil
+		}
+		if len(match) > 1 {
+			return Image{}, "", fmt.Errorf("image name %q is ambiguous; use the full path or #number", ref)
+		}
+	}
+	return Image{}, "", fmt.Errorf("image %q not found in library", ref)
+}
+
+// SafeJoin ensures p is inside root.
+func SafeJoin(root, rel string) (string, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Join(absRoot, filepath.FromSlash(rel))
+	r, err := filepath.Rel(absRoot, p)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("path escapes root")
+	}
+	return p, nil
+}

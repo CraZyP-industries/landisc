@@ -1,0 +1,47 @@
+# LanDisc example configuration. Every key is optional; these are the defaults.
+server:
+  name: LANDISC              # NetBIOS / display name, max 15 chars
+  workgroup: WORKGROUP
+  data_dir: /var/lib/landisc
+  log_level: info            # debug | info | warn | error
+  log_format: text           # text | json
+
+library:
+  path: /library             # folder of .iso images (mounted read-only)
+  rescan_interval: 5m
+
+slots:
+  count: 8                   # creates disc1..disc8
+  names: []                  # optional named slots, overrides count
+  restore_on_start: true
+  cache_max_bytes: 17179869184   # 16 GiB cap for extracted slot views
+
+views:
+  pc_names: auto             # auto (Joliet > Rock Ridge > ISO 9660) | joliet | rockridge | iso9660
+  symlinks: skip             # skip | keep
+
+smb:
+  enabled: true
+  layout: per-slot           # per-slot | combined
+  guest_account: landisc
+  expose_images_share: true
+  expose_control_share: true
+  netbios: true
+
+http:
+  enabled: true
+  listen: ":8080"
+  legacy_charset: iso-8859-1
+  raw_images: true
+
+telnet:
+  enabled: true
+  listen: ":2323"
+  password: ""
+
+control:
+  allow_get_actions: true
+  password: ""               # protects /ui and /api when set
+  share_watch: true
+  poll_interval: 2s
+  stable_for: 1s

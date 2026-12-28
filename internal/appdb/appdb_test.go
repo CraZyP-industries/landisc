@@ -223,3 +223,46 @@ func TestLiveLookupCachedAndOffByDefault(t *testing.T) {
 		t.Fatalf("rule lost to lookup: %+v", m)
 	}
 }
+
+func TestMacRedumpVolumeLabels(t *testing.T) {
+	s, _ := openTest(t, "", LookupConfig{})
+	byID := map[string]Entry{}
+	for _, e := range s.Catalog("", "") {
+		byID[e.ID] = e
+	}
+	// HFS volume names read from the Apple_HFS master directory block of the
+	// Mac Redump dumps on Internet Archive (apple_macintosh). These discs have
+	// an Apple Partition Map and no ISO 9660 descriptor.
+	want := map[string]string{
+		"mac-marathon":                 "Marathon CD",
+		"mac-marathon-2":               "Marathon 2",
+		"win31-arthur-teacher-trouble": "Living Books",
+		"dos-return-to-zork":           "Return to Zork",
+		"mac-myst":                     "Myst",
+	}
+	for id, label := range want {
+		e, ok := byID[id]
+		if !ok {
+			t.Fatalf("missing catalog entry %s", id)
+		}
+		found := false
+		for _, l := range e.VolumeLabels {
+			if l == label {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s volume_labels = %q, want %q", id, e.VolumeLabels, label)
+		}
+		if IsGenericLabel(label) {
+			t.Errorf("%s label %q is generic", id, label)
+		}
+	}
+	got := rankImages(byID["mac-marathon"], []LibraryImage{
+		{Index: 1, Path: "mac/other.iso", Label: "Something Else"},
+		{Index: 2, Path: "mac/disc-image.bin", Label: "Marathon CD"},
+	})
+	if len(got) == 0 || got[0].Label != "Marathon CD" || got[0].Reason != "volume_label" {
+		t.Fatalf("marathon label match = %+v", got)
+	}
+}

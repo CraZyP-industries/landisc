@@ -120,6 +120,8 @@ Map the writable control share, for example `NET USE Z: \\LANDISC\_LANDISC`.
 
 ## Disc image formats
 
+LanDisc also indexes floppy, nibble, flux and hard-disk images from Apple II, Classic Mac, Commodore, Amiga, Atari and other retro machines, and serves them as raw files. See [docs/formats.md](docs/formats.md) for the full format list.
+
 | Format | Files | Notes |
 |---|---|---|
 | ISO 9660, Joliet, Rock Ridge | `.iso`, `.img` | PC view uses Joliet, then Rock Ridge, then plain ISO 9660 names |

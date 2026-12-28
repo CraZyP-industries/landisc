@@ -30,6 +30,7 @@ var (
 	ErrSlotNotFound  = errors.New("slot not found")
 	ErrImageNotFound = errors.New("image not found")
 	ErrCacheFull     = errors.New("view cache is full")
+	ErrNotOptical    = errors.New("not an optical disc image")
 )
 
 // Slot is the public state of one slot.
@@ -255,6 +256,12 @@ func (m *Manager) Load(slotRef, imageRef, actor string) (Slot, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if img.MediaKind != "" && !img.Capabilities.OpticalSlot {
+		err := fmt.Errorf("%w: %s is a %s image (%s), not an optical disc, so it cannot be loaded into CD-ROM slot %s; download it as a file instead (for example over HTTP, SMB or AFP)", ErrNotOptical, img.Path, img.MediaKind, img.FormatID, s.Name)
+		s.LastError = err.Error()
+		return s.Slot, err
+	}
 
 	key := viewKey(img)
 	viewDir, entry, err := m.ensureView(key, img, full, s.Name)

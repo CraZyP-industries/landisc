@@ -1,0 +1,30 @@
+#include <windows.h>
+#include "resource.h"
+
+IDD_LAUNCHER DIALOG 20, 20, 250, 132
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "LanDisc App Launcher (Program Manager)"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "Slot:", -1, 8, 10, 48, 10
+    EDITTEXT        IDC_L_SLOT, 60, 8, 80, 12, ES_AUTOHSCROLL
+    LTEXT           "Disc Image:", -1, 8, 28, 48, 10
+    EDITTEXT        IDC_L_IMAGE, 60, 26, 180, 12, ES_AUTOHSCROLL
+    LTEXT           "Program:", -1, 8, 46, 48, 10
+    EDITTEXT        IDC_L_EXE, 60, 44, 180, 12, ES_AUTOHSCROLL
+    LTEXT           "Program Manager Icon Command Line:", -1, 8, 66, 232, 10
+    EDITTEXT        IDC_L_CMDLINE, 8, 78, 232, 22, ES_MULTILINE | ES_READONLY | WS_BORDER
+    DEFPUSHBUTTON   "Mount && Launch", IDC_L_RUN, 56, 108, 76, 16
+    PUSHBUTTON      "Close", IDCANCEL, 142, 108, 56, 16
+END
+
+IDD_FOLDER DIALOG 30, 30, 220, 72
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "LanDisc Control Share Folder"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "Path to _LANDISC share (e.g. Z:\):", -1, 8, 10, 204, 10
+    EDITTEXT        IDC_F_PATH, 8, 24, 204, 14, ES_AUTOHSCROLL
+    DEFPUSHBUTTON   "Save", IDOK, 56, 48, 50, 16
+    PUSHBUTTON      "Cancel", IDCANCEL, 114, 48, 50, 16
+END

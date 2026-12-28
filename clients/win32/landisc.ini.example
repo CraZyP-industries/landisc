@@ -1,0 +1,12 @@
+; Example configuration for LanDiscTray.exe (copy to landisc.ini beside LanDiscTray.exe)
+[Server]
+Url=http://landisc.local:8080
+Password=
+DefaultSlot=disc1
+PollMs=3000
+AutoWatch=1
+
+[Rules]
+; Map game/app executable names to library ISO paths for automatic mounting
+; MYST.EXE=win/myst.iso
+; SC2000.EXE=dos/sc2000.iso

@@ -519,7 +519,9 @@
       ],
       "category": "game",
       "executables": [],
-      "volume_labels": [],
+      "volume_labels": [
+        "Return to Zork"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
@@ -527,7 +529,8 @@
       "notes": "CD audio and video. a Mac disc is labeled Return to Zork.",
       "sources": [
         "DOSBox Staging wiki",
-        "disc image label"
+        "disc image label",
+        "redump"
       ]
     },
     {
@@ -684,14 +687,17 @@
       ],
       "category": "game",
       "executables": [],
-      "volume_labels": [],
+      "volume_labels": [
+        "Living Books"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Living Books storybook that runs from the CD.",
       "sources": [
-        "catalog knowledge, label not verified"
+        "redump",
+        "disc image label"
       ]
     },
     {
@@ -1437,7 +1443,9 @@
       "executables": [
         "Myst"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "Myst"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
@@ -1445,7 +1453,8 @@
       "notes": "Needs a CD-ROM drive and reads art and sound from the disc. Macintosh Garden lists Myst.iso for System 7 through Mac OS 9.",
       "sources": [
         "Macintosh Garden",
-        "Macintosh Repository"
+        "Macintosh Repository",
+        "redump"
       ]
     },
     {
@@ -1485,7 +1494,9 @@
       "executables": [
         "Marathon"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "Marathon CD"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": false,
@@ -1506,7 +1517,9 @@
       "executables": [
         "Marathon 2"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "Marathon 2"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": false,

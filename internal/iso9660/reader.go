@@ -31,7 +31,8 @@ type Entry struct {
 
 // Image is an opened ISO 9660 image (optionally with Joliet and/or Rock Ridge).
 type Image struct {
-	f         *os.File
+	f         io.ReaderAt
+	closer    io.Closer
 	blockSize int64
 	// raw sector handling for BIN images
 	rawSector int64
@@ -56,8 +57,13 @@ func (im *Image) Label() string { return im.label }
 // Format returns a short description such as "iso9660+joliet".
 func (im *Image) Format() string { return im.format }
 
-// Close closes the underlying file.
-func (im *Image) Close() error { return im.f.Close() }
+// Close closes the underlying file, if the image owns one.
+func (im *Image) Close() error {
+	if im.closer != nil {
+		return im.closer.Close()
+	}
+	return nil
+}
 
 // Open opens an image file. Plain 2048-byte-sector ISOs and raw 2352-byte
 // BIN images (MODE1 or MODE2 Form 1) are both accepted.
@@ -66,13 +72,26 @@ func Open(path string) (*Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	im := &Image{f: f, blockSize: sectorSize}
+	im := &Image{f: f, closer: f, blockSize: sectorSize}
 	if err := im.detectLayout(); err != nil {
 		f.Close()
 		return nil, err
 	}
 	if err := im.readDescriptors(); err != nil {
 		f.Close()
+		return nil, err
+	}
+	return im, nil
+}
+
+// OpenReaderAt opens an ISO 9660 file system from a stream of 2048-byte
+// logical sectors, for example the data track of a BIN/CUE image.
+func OpenReaderAt(r io.ReaderAt) (*Image, error) {
+	im := &Image{f: r, blockSize: sectorSize}
+	if b, err := im.readRaw(16*2048+1, 5); err != nil || string(b) != "CD001" {
+		return nil, ErrNotISO
+	}
+	if err := im.readDescriptors(); err != nil {
 		return nil, err
 	}
 	return im, nil

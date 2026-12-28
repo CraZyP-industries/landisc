@@ -46,8 +46,9 @@ type Slots struct {
 }
 
 type Views struct {
-	PCNames  string `yaml:"pc_names"`
-	Symlinks string `yaml:"symlinks"`
+	PCNames        string `yaml:"pc_names"`
+	Symlinks       string `yaml:"symlinks"`
+	MacAppleDouble bool   `yaml:"mac_appledouble"` // write ._* AppleDouble sidecars in Mac views
 }
 
 type SMB struct {
@@ -90,7 +91,7 @@ func Default() *Config {
 		Server:  Server{Name: "LANDISC", Workgroup: "WORKGROUP", DataDir: "/var/lib/landisc", LogLevel: "info", LogFormat: "text"},
 		Library: Library{Path: "/library", RescanInterval: 5 * time.Minute},
 		Slots:   Slots{Count: 8, RestoreOnStart: true, CacheMaxBytes: 16 << 30, KeepViewCache: true},
-		Views:   Views{PCNames: "auto", Symlinks: "skip"},
+		Views:   Views{PCNames: "auto", Symlinks: "skip", MacAppleDouble: true},
 		SMB: SMB{Enabled: true, Layout: "per-slot", Guest: true, GuestAccount: "landisc",
 			ExposeImagesShare: true, ExposeControlShare: true, NetBIOS: true},
 		HTTP:   HTTP{Enabled: true, Listen: ":8080", LegacyCharset: "iso-8859-1", RawImages: true},

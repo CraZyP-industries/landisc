@@ -4,9 +4,9 @@ Open-source multi-ISO network CD-ROM server for MS-DOS, Windows, Classic Mac OS,
 
 LanDisc turns a folder of disc images into a virtual multi-disc changer. It has eight slots by default (`disc1` to `disc8`), and each slot can hold a different ISO at the same time. Clients see each slot as a normal network folder. You can swap, load, or eject the disc in any slot from the client itself, even from plain MS-DOS.
 
-LanDisc reads ISO 9660, Joliet, and Rock Ridge images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
+LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and Classic Mac HFS/HFS+ images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
 
-> Status: Phase 1 MVP. ISO 9660 / Joliet / Rock Ridge images, SMB via Samba, and all four swap control surfaces work. Classic Mac HFS/HFS+ views, UDF, BIN/CUE, AFP, and iSCSI CD-ROM are planned next. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> Status: Phase 2. Adds UDF, BIN/CUE, Classic Mac HFS/HFS+ with resource forks (AppleDouble), an optional Netatalk AFP sidecar, and a modern web UI. iSCSI CD-ROM is planned for Phase 3. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quickstart (Docker)
 
@@ -109,6 +109,43 @@ Map the writable control share, for example `NET USE Z: \\LANDISC\_LANDISC`.
 
 `STATUS.TXT` and `LIBRARY.TXT` in the share show the current slots and the numbered library.
 
+## Disc image formats
+
+| Format | Files | Notes |
+|---|---|---|
+| ISO 9660, Joliet, Rock Ridge | `.iso`, `.img` | PC view uses Joliet, then Rock Ridge, then plain ISO 9660 names |
+| UDF (ISO/IEC 13346 / OSTA UDF) | `.iso` | UDF-only DVD/CD images. On ISO 9660 + UDF bridge discs the ISO 9660/Joliet tree is used for the PC view |
+| BIN/CUE | `.cue` + `.bin` | MODE1/2048, MODE1/2352, MODE2/2352 (Form 1), MODE2/2336. Multi-track data+audio discs use the first data track. Multi-FILE sheets are supported. A `.bin` referenced by a `.cue` is not listed twice; a standalone `.bin` is indexed on its own |
+| Classic Mac HFS / HFS+ / HFSX | `.iso`, `.img`, `.toast`, `.bin/.cue` | Mac/PC hybrid discs (Apple Partition Map + HFS) give a PC view from ISO 9660 and a Mac view from HFS |
+
+Each loaded slot gets two views under the data directory:
+
+- `slots/<slot>/pc/`: the PC view (data forks, PC file names). This is what the SMB shares serve.
+- `slots/<slot>/mac/`: the Mac view. For HFS/HFS+ discs it keeps HFS names, and each file with a resource fork or Finder info gets an AppleDouble v2 sidecar `._<name>` holding the resource fork, Type/Creator codes and Finder flags. For other discs it is the same tree as the PC view.
+
+Set `views.mac_appledouble: false` to skip the sidecars. You can browse the views over HTTP at `/slots/<slot>/` (PC) and `/mac/<slot>/` (Mac).
+
+## Classic Mac OS and AFP (optional sidecar)
+
+The Netatalk sidecar serves the Mac views over AFP (TCP port 548). It is behind the `afp` Compose profile, so the default `docker compose up` stays lean.
+
+```sh
+docker compose --profile afp up -d --build
+```
+
+Then on Mac OS 8.1 to 9.2.2: Chooser, AppleShare, "Server IP Address", and connect as Guest. Open the `LanDisc Mac` volume; each slot is a folder `<slot>/mac`. Mac OS 7.5 to 8.0 needs AppleShare Client 3.7 or later with Open Transport for AFP over TCP. AppleTalk-only System 7 setups need the RetroNAS bridge.
+
+The sidecar config is [docker/netatalk/afp.conf](docker/netatalk/afp.conf) (`appledouble = v2`, `ea = ad`, read-only). Modern macOS clients can also read resource forks over SMB, because Samba is configured with `vfs_fruit` in Netatalk AppleDouble mode.
+
+## Web UIs
+
+| Route | UI | For |
+|---|---|---|
+| `/` and `/legacy` | HTML 3.2 retro UI, no JavaScript | Vintage browsers (IE 3-5, Netscape 4, Arachne, Lynx) |
+| `/app/` and `/ui/` | Modern HTML5 UI | Current browsers |
+
+The modern UI has slot cards with Load/Eject, library search, platform and format filters, format and platform badges, disc details, view-cache status, and live updates over Server-Sent Events (`/api/v1/events`). It is embedded in the binary and loads nothing from the internet, so it works on an offline LAN.
+
 ## Client guides
 
 **MS-DOS (Microsoft Network Client 3.0).** Map a slot with `NET USE E: \\LANDISC\DISC1`, or use the IP address if NetBIOS names do not resolve. Swap discs with the `_LANDISC` share or `LANDISC.BAT`. Games that need a real CD-ROM drive letter can use the `images` share with `SHSUCDHD` and `SHSUCDX`.
@@ -119,7 +156,7 @@ Map the writable control share, for example `NET USE Z: \\LANDISC\_LANDISC`.
 
 **Windows 7/10/11.** Use SMB2/3 and the modern UI. Modern Windows turns off guest logons by default, so enable insecure guest logons or connect with a user account.
 
-**Classic Mac OS 8/9.** Phase 1 serves Macs over HTTP (`http://<server>:8080/slots/disc1/`) and through the HTML 3.2 UI in Netscape or IE. AFP serving of Mac disc views is planned for Phase 2. Macs with an SMB client can also use the shares.
+**Classic Mac OS 8/9.** Start the AFP sidecar (`docker compose --profile afp up -d`) and connect with Chooser, AppleShare, "Server IP Address". Resource forks and Type/Creator come from the Mac view. Macs can also use HTTP (`http://<server>:8080/mac/disc1/`) and the HTML 3.2 UI in Netscape or IE, or SMB if an SMB client is installed.
 
 **Mac OS X and modern macOS.** Connect with `smb://<server>/disc1` in Finder, use the modern UI, or download raw ISOs from `http://<server>:8080/images/`.
 

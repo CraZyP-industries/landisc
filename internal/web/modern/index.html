@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LanDisc</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-api="/api/v1/slots">
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true">◉</span> LanDisc <small id="ver"></small></div>
+  <nav>
+    <span id="live" class="pill" title="Live updates">connecting…</span>
+    <a href="/legacy">Retro UI (HTML 3.2)</a>
+  </nav>
+</header>
+<main>
+  <section class="status" id="status" aria-live="polite"></section>
+  <div id="msg" role="status"></div>
+
+  <section>
+    <div class="section-head"><h2>Slots</h2><span class="muted">Pick a disc and press Load. After a swap, refresh the folder on your computer.</span></div>
+    <div class="grid" id="slots"></div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Library</h2>
+      <div class="tools">
+        <input id="q" type="search" placeholder="Search name or label" aria-label="Search library">
+        <select id="plat" aria-label="Filter by platform"><option value="">All platforms</option></select>
+        <select id="fmt" aria-label="Filter by format"><option value="">All formats</option></select>
+        <button id="rescan" type="button">Rescan</button>
+      </div>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>#</th><th>Image</th><th>Label</th><th>Format</th><th>Platform</th><th>Size</th><th></th></tr></thead>
+        <tbody id="lib"></tbody>
+      </table>
+    </div>
+    <p class="muted" id="libcount"></p>
+  </section>
+
+  <aside id="details" class="details" hidden>
+    <button class="close" type="button" aria-label="Close details">×</button>
+    <h3 id="d-title"></h3>
+    <dl id="d-body"></dl>
+  </aside>
+</main>
+<footer>LanDisc · CraZyP Productions · <a href="/status.txt">status.txt</a></footer>
+<script src="app.js"></script>
+</body>
+</html>

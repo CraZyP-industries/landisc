@@ -12,7 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/CraZyP-industries/landisc/internal/iso9660"
+	"github.com/CraZyP-industries/landisc/internal/cue"
+	"github.com/CraZyP-industries/landisc/internal/discimage"
 )
 
 // Image is one indexed disc image.
@@ -24,6 +25,7 @@ type Image struct {
 	Format   string    `json:"format"`
 	Label    string    `json:"label"`
 	Platform string    `json:"platform,omitempty"`
+	Mac      bool      `json:"mac,omitempty"` // holds an HFS or HFS+ volume
 }
 
 // Library is a thread-safe index of images under a root directory.
@@ -38,12 +40,29 @@ func New(root string) *Library { return &Library{root: root} }
 
 func (l *Library) Root() string { return l.root }
 
-var imageExt = map[string]bool{".iso": true}
+var imageExt = map[string]bool{".iso": true, ".img": true, ".toast": true, ".bin": true, ".cue": true}
 
-// Rescan walks the library tree.
+// Rescan walks the library tree. A .cue sheet is indexed as one image; the
+// .bin/.iso files it references are not listed separately. A .bin without a
+// cue sheet is indexed on its own.
 func (l *Library) Rescan() error {
 	var imgs []Image
 	root := l.root
+	referenced := map[string]bool{}
+	// First pass: find files referenced by cue sheets.
+	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.EqualFold(filepath.Ext(p), ".cue") {
+			return nil
+		}
+		if sh, err := cue.Parse(p); err == nil {
+			for _, f := range sh.ReferencedFiles() {
+				if abs, err := filepath.Abs(f); err == nil {
+					referenced[abs] = true
+				}
+			}
+		}
+		return nil
+	})
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if p == root {
@@ -54,8 +73,14 @@ func (l *Library) Rescan() error {
 		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
-		if !imageExt[strings.ToLower(filepath.Ext(p))] {
+		ext := strings.ToLower(filepath.Ext(p))
+		if !imageExt[ext] {
 			return nil
+		}
+		if ext != ".cue" {
+			if abs, err := filepath.Abs(p); err == nil && referenced[abs] {
+				return nil
+			}
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -64,15 +89,31 @@ func (l *Library) Rescan() error {
 		rel, _ := filepath.Rel(root, p)
 		rel = filepath.ToSlash(rel)
 		img := Image{Path: rel, Size: info.Size(), ModTime: info.ModTime()}
-		if im, err := iso9660.Open(p); err == nil {
-			img.Format = im.Format()
-			img.Label = im.Label()
-			im.Close()
+		if ext == ".cue" {
+			// size of the referenced files, which is what gets read
+			if sh, err := cue.Parse(p); err == nil {
+				var total int64
+				for _, f := range sh.ReferencedFiles() {
+					if fi, err := os.Stat(f); err == nil {
+						total += fi.Size()
+					}
+				}
+				if total > 0 {
+					img.Size = total
+				}
+			}
+		}
+		if format, label, mac, err := discimage.Probe(p); err == nil {
+			img.Format = format
+			img.Label = label
+			img.Mac = mac
 		} else {
 			img.Format = "unknown"
 		}
 		if i := strings.IndexByte(rel, '/'); i > 0 {
 			img.Platform = strings.ToLower(rel[:i])
+		} else if img.Mac {
+			img.Platform = "mac"
 		}
 		imgs = append(imgs, img)
 		return nil

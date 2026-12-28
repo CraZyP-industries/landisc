@@ -261,6 +261,8 @@ func (s *Server) handle(from *net.UDPAddr, pkt []byte) [][]byte {
 		resp = fail(h, "image is read-only")
 	case opMarkCP, opGotoCP, opListCP:
 		resp = fail(h, "checkpoints are not supported")
+	case opMediaStatus:
+		resp = s.handleMediaStatus(sess, h)
 	default:
 		resp = fail(h, "unsupported operation")
 	}
@@ -492,6 +494,82 @@ func (s *Server) readAhead(sess *session, h header, hint readHint) [][]byte {
 		want -= n
 	}
 	return out
+}
+
+
+// handleMediaStatus handles the optional LanDisc v0.4.0 op 9 (Media Status).
+// It reports the current slot generation, loaded/slot-backed flags, and sector
+// count without failing when a slot has been swapped or ejected.
+//
+// Reply payload (10 bytes after header):
+//   0..3  generation   (uint32 LE, low 32 bits of current slot generation)
+//   4..5  flags        (uint16 LE: bit 0 = loaded, bit 1 = slot-backed)
+//   6..9  sector_count (uint32 LE, 2048-byte sectors for optical, blockSize blocks otherwise)
+func (s *Server) handleMediaStatus(sess *session, h header) []byte {
+	var gen uint32
+	var flags uint16
+	var sectors uint32
+
+	if sess.slot != "" && s.Slots != nil {
+		flags |= mediaFlagSlotBacked
+		gen = uint32(sess.generation)
+		for _, sl := range s.Slots() {
+			if strings.EqualFold(sl.Name, sess.slot) {
+				gen = uint32(sl.Generation)
+				if sl.Loaded {
+					flags |= mediaFlagLoaded
+					if sl.Generation == sess.generation {
+						sectors = sessionSectors(sess)
+					} else if sl.Path != "" {
+						sectors = pathSectors(sl.Path, sess.clientType, sess.blockSize)
+					}
+				}
+				break
+			}
+		}
+	} else {
+		gen = uint32(sess.generation)
+		flags = mediaFlagLoaded
+		sectors = sessionSectors(sess)
+	}
+
+	rh := h
+	rh.Result = resultOK
+	resp := rh.append(nil)
+	var b [10]byte
+	binary.LittleEndian.PutUint32(b[0:4], gen)
+	binary.LittleEndian.PutUint16(b[4:6], flags)
+	binary.LittleEndian.PutUint32(b[6:10], sectors)
+	return append(resp, b[:]...)
+}
+
+func sessionSectors(sess *session) uint32 {
+	if sess.clientType == clientOptical {
+		return cdSectors(sess.file, sess.size)
+	}
+	if sess.blockSize <= 0 {
+		return 0
+	}
+	return uint32(sess.size / sess.blockSize)
+}
+
+func pathSectors(path string, clientType uint16, blockSize int64) uint32 {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return 0
+	}
+	if clientType == clientOptical {
+		return cdSectors(f, st.Size())
+	}
+	if blockSize <= 0 {
+		return 0
+	}
+	return uint32(st.Size() / blockSize)
 }
 
 // checkMedia fails reads when a slot was swapped or ejected after connect, so

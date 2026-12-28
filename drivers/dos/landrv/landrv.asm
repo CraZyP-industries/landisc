@@ -34,6 +34,7 @@ ND_CHANGED      equ     2
 ND_EJECTED      equ     3
 ND_NOSESS       equ     4
 ND_FAIL         equ     5
+ND_UNSUP        equ     6
 
 ; DOS device driver error codes
 ERR_NOT_READY   equ     02h
@@ -185,8 +186,12 @@ cmd_ioctl_in proc near
         cmp     al, 8
         je      short ioi_volsize
         cmp     al, 9
-        jne     short ioi_unk
+        jne     short ioi_chk_e0
         jmp     ioi_mediachg
+ioi_chk_e0:
+        cmp     al, 0E0h
+        jne     short ioi_unk
+        jmp     ioi_priv_status
 ioi_unk:
 
         mov     al, ERR_UNKNOWN_CMD
@@ -271,11 +276,15 @@ ioi_mediachg:
         jmp     ioi_mc_unknown
 ioi_mc_vok:
         cmp     byte ptr [local_ejected], 0
-        jne     short ioi_mc_chk_latch
+        je      short ioi_mc_not_ej
+        jmp     ioi_mc_chk_latch
+ioi_mc_not_ej:
 
         ; If already latched as changed, report FFh
         cmp     byte ptr [changed_latch], 0
-        jne     short ioi_mc_changed
+        je      short ioi_mc_not_lat
+        jmp     ioi_mc_changed
+ioi_mc_not_lat:
 
         ; If never connected, connect now
         cmp     byte ptr [media_state], MEDIA_NONE
@@ -285,12 +294,16 @@ ioi_mc_vok:
         call    get_ticks
         sub     ax, [last_probe_tick]
         cmp     ax, 9
-        jb      short ioi_mc_unchanged
+        jae     short ioi_mc_do_probe
+        jmp     ioi_mc_unchanged
+ioi_mc_do_probe:
 
         ; Probe server media state
         call    probe_media
         cmp     al, ND_OK
-        je      short ioi_mc_unchanged
+        jne     short ioi_mc_not_ok
+        jmp     ioi_mc_unchanged
+ioi_mc_not_ok:
         cmp     al, ND_CHANGED
         je      short ioi_mc_reconn_chg
         cmp     al, ND_EJECTED
@@ -310,8 +323,8 @@ ioi_mc_connect:
         jmp     short ioi_mc_ret
 
 ioi_mc_reconn_chg:
-        ; Drop old session and reconnect to new disc
-        mov     word ptr [nd_session], 0
+        ; Drop old session cleanly and reconnect to new disc
+        call    nd_disconnect
         mov     byte ptr [media_state], MEDIA_NONE
         call    ensure_connected
         ; Whether reconnect loaded a new disc or slot is empty, report changed
@@ -321,8 +334,14 @@ ioi_mc_reconn_chg:
         jmp     short ioi_mc_ret
 
 ioi_mc_ejected:
+        ; Keep session open when server supports op 9 so reload is detected cheaply
+        cmp     byte ptr [server_has_op9], 0
+        jne     short ioi_mc_ej_keep
         mov     word ptr [nd_session], 0
+ioi_mc_ej_keep:
         mov     byte ptr [media_state], MEDIA_EMPTY
+        mov     word ptr [vol_sec_lo], 0
+        mov     word ptr [vol_sec_hi], 0
         mov     byte ptr [changed_latch], 0
         mov     byte ptr [read_pending_chg], 0
         mov     al, 0FFh
@@ -349,6 +368,85 @@ ioi_mc_ret:
         pop     es
         mov     es:[di+1], al
         ret
+
+; Private Sub E0h: LANDRV Status Block (32 bytes total, 1 subcmd + 31 data)
+;   +1..+2  signature 'L','D'
+;   +3..+4  version major=0, minor=4
+;   +5..+8  server IPv4 (4 bytes)
+;   +9..+10 nd_session (uint16)
+;   +11..+14 reported_gen (uint32)
+;   +15     media_state (0=NONE, 1=LOADED, 2=EMPTY)
+;   +16     flags (bit0=pkt_bound, bit1=server_has_op9, bit2=local_ejected, bit3=cfg_valid)
+;   +17     pkt_int (packet driver interrupt vector)
+;   +18..+31 slot name (null-terminated, 14 bytes)
+ioi_priv_status:
+        mov     byte ptr es:[di+1], 'L'
+        mov     byte ptr es:[di+2], 'D'
+        mov     byte ptr es:[di+3], 0
+        mov     byte ptr es:[di+4], 4
+
+        mov     ax, word ptr [cfg_server_ip+0]
+        mov     es:[di+5], ax
+        mov     ax, word ptr [cfg_server_ip+2]
+        mov     es:[di+7], ax
+
+        mov     ax, [nd_session]
+        mov     es:[di+9], ax
+
+        mov     ax, [reported_gen_lo]
+        mov     es:[di+11], ax
+        mov     ax, [reported_gen_hi]
+        mov     es:[di+13], ax
+
+        mov     al, [media_state]
+        mov     es:[di+15], al
+
+        xor     al, al
+        cmp     byte ptr [pkt_bound], 0
+        je      short ips_f1
+        or      al, 01h
+ips_f1: cmp     byte ptr [server_has_op9], 0
+        je      short ips_f2
+        or      al, 02h
+ips_f2: cmp     byte ptr [local_ejected], 0
+        je      short ips_f3
+        or      al, 04h
+ips_f3: cmp     byte ptr [cfg_valid], 0
+        je      short ips_f4
+        or      al, 08h
+ips_f4: mov     es:[di+16], al
+
+        mov     al, [cfg_pkt_int]
+        mov     es:[di+17], al
+
+        push    si
+        push    di
+        push    cx
+        mov     si, offset cfg_slot_name
+        add     di, 18
+        mov     cx, 13
+ips_cp:
+        lodsb
+        stosb
+        or      al, al
+        jz      short ips_pad
+        loop    ips_cp
+        xor     al, al
+        stosb
+        jmp     short ips_done
+ips_pad:
+        dec     cx
+        jz      short ips_zero_last
+        xor     al, al
+        rep     stosb
+ips_zero_last:
+        xor     al, al
+        stosb
+ips_done:
+        pop     cx
+        pop     di
+        pop     si
+        ret
 cmd_ioctl_in endp
 
 ; ============================================================================
@@ -367,6 +465,18 @@ cmd_ioctl_out proc near
         je      short ioo_reset
         cmp     al, 5
         je      short ioo_close
+        cmp     al, 0E1h
+        jne     short ioo_chk_e2
+        jmp     ioo_priv_attach
+ioo_chk_e2:
+        cmp     al, 0E2h
+        jne     short ioo_chk_e3
+        jmp     ioo_priv_detach
+ioo_chk_e3:
+        cmp     al, 0E3h
+        jne     short ioo_unk
+        jmp     ioo_priv_refresh
+ioo_unk:
 
         mov     al, ERR_UNKNOWN_CMD
         jmp     set_error
@@ -395,6 +505,100 @@ ioo_close:
         mov     byte ptr [local_ejected], 0
         mov     byte ptr [media_state], MEDIA_NONE
         mov     byte ptr [changed_latch], 1
+        ret
+
+; Private Sub E1h: Attach to new slot/image name (1 + 16 bytes)
+ioo_priv_attach:
+        push    si
+        push    di
+        push    cx
+        ; Copy up to 15 chars from ES:[DI+1] into DS:cfg_slot_name
+        mov     si, di
+        inc     si
+        mov     di, offset cfg_slot_name
+        mov     cx, 15
+ipa_cp:
+        mov     al, es:[si]
+        inc     si
+        mov     [di], al
+        inc     di
+        or      al, al
+        jz      short ipa_done_cp
+        loop    ipa_cp
+        mov     byte ptr [di], 0
+ipa_done_cp:
+        pop     cx
+        pop     di
+        pop     si
+
+        call    nd_disconnect
+        mov     byte ptr [local_ejected], 0
+        mov     byte ptr [gen_valid], 0
+        mov     word ptr [reported_gen_lo], 0
+        mov     word ptr [reported_gen_hi], 0
+        mov     word ptr [vol_sec_lo], 0
+        mov     word ptr [vol_sec_hi], 0
+        mov     byte ptr [media_state], MEDIA_NONE
+        call    ensure_connected
+        mov     byte ptr [changed_latch], 1
+        mov     byte ptr [read_pending_chg], 1
+        ret
+
+; Private Sub E2h: Detach (disconnect and mark drive empty)
+ioo_priv_detach:
+        call    nd_disconnect
+        mov     byte ptr [local_ejected], 1
+        mov     byte ptr [media_state], MEDIA_EMPTY
+        mov     byte ptr [gen_valid], 0
+        mov     word ptr [reported_gen_lo], 0
+        mov     word ptr [reported_gen_hi], 0
+        mov     word ptr [vol_sec_lo], 0
+        mov     word ptr [vol_sec_hi], 0
+        mov     byte ptr [changed_latch], 1
+        mov     byte ptr [read_pending_chg], 1
+        ret
+
+; Private Sub E3h: Force immediate media check & mark changed
+ioo_priv_refresh:
+        call    get_ticks
+        sub     ax, 20
+        mov     [last_probe_tick], ax
+
+        cmp     byte ptr [local_ejected], 0
+        jne     short ipr_done
+        cmp     byte ptr [media_state], MEDIA_NONE
+        jne     short ipr_probe
+        call    ensure_connected
+        jmp     short ipr_done
+
+ipr_probe:
+        call    probe_media
+        cmp     al, ND_CHANGED
+        je      short ipr_reconn
+        cmp     al, ND_NOSESS
+        je      short ipr_reconn
+        cmp     al, ND_EJECTED
+        je      short ipr_ejected
+        jmp     short ipr_done
+
+ipr_reconn:
+        call    nd_disconnect
+        mov     byte ptr [media_state], MEDIA_NONE
+        call    ensure_connected
+        jmp     short ipr_done
+
+ipr_ejected:
+        cmp     byte ptr [server_has_op9], 0
+        jne     short ipr_ej_keep
+        mov     word ptr [nd_session], 0
+ipr_ej_keep:
+        mov     byte ptr [media_state], MEDIA_EMPTY
+        mov     word ptr [vol_sec_lo], 0
+        mov     word ptr [vol_sec_hi], 0
+
+ipr_done:
+        mov     byte ptr [changed_latch], 1
+        mov     byte ptr [read_pending_chg], 1
         ret
 cmd_ioctl_out endp
 
@@ -676,14 +880,29 @@ ec_fail:
         ret
 ensure_connected endp
 
-; Probe media via a 1-block (512-byte) read at LBA 64 (CD sector 16, PVD).
+; Probe media via op 9 (Media Status) if supported, else fallback to
+; 1-block (512-byte) read at LBA 64 (CD sector 16, PVD).
 ; Returns AL = ND_OK / ND_CHANGED / ND_EJECTED / ND_NOSESS / ND_TIMEOUT / ND_FAIL.
 probe_media proc near
         call    get_ticks
         mov     [last_probe_tick], ax
 
         cmp     byte ptr [media_state], MEDIA_EMPTY
-        jne     short pm_read
+        jne     short pm_loaded
+
+        ; Empty slot: if we still hold a session on an op 9 server, poll op 9
+        cmp     word ptr [nd_session], 0
+        je      short pm_empty_reconn
+        cmp     byte ptr [server_has_op9], 0
+        je      short pm_empty_reconn
+        call    nd_media_status
+        cmp     al, ND_UNSUP
+        je      short pm_empty_reconn
+        cmp     al, ND_NOSESS
+        jne     short pm_ret
+        mov     word ptr [nd_session], 0
+
+pm_empty_reconn:
         ; Try reconnecting in case a disc was loaded into an empty slot
         call    ensure_connected
         jc      short pm_still_empty
@@ -691,7 +910,16 @@ probe_media proc near
         ret
 pm_still_empty:
         mov     al, ND_OK
+pm_ret:
         ret
+
+pm_loaded:
+        cmp     byte ptr [server_has_op9], 0
+        je      short pm_read
+        call    nd_media_status
+        cmp     al, ND_UNSUP
+        jne     short pm_ret
+        ; Server does not support op 9 -> fall back to Phase 1 probe read
 
 pm_read:
         mov     ax, 64                          ; LBA 64 = CD sector 16 (PVD)
@@ -699,6 +927,130 @@ pm_read:
         mov     cx, 1
         jmp     nd_read_blocks
 probe_media endp
+
+; Send NetDrive v3 op 9 (Media Status) for the current session.
+; Returns AL = ND_OK / ND_CHANGED / ND_EJECTED / ND_NOSESS / ND_TIMEOUT / ND_UNSUP / ND_FAIL.
+nd_media_status proc near
+        push    si
+        push    di
+        push    bx
+        push    cx
+        push    dx
+
+        inc     word ptr [nd_seq]
+
+        mov     di, offset tx_buf + 42
+        mov     word ptr [di+0], 3              ; version = 3
+        mov     ax, [nd_session]
+        mov     [di+2], ax                      ; session
+        mov     ax, [nd_seq]
+        mov     [di+4], ax                      ; sequence
+        mov     byte ptr [di+6], 9              ; op = 9 (Media Status)
+        mov     byte ptr [di+7], 0              ; result = 0
+        mov     word ptr [di+8], 0
+        mov     word ptr [di+10], 0
+        mov     word ptr [di+12], 0
+        mov     word ptr [di+14], 0
+
+        mov     cx, 16
+        mov     bl, 9                           ; expected op = 9
+        call    udp_transact
+        jnc     short ndm_got_rx
+        jmp     ndm_timeout
+ndm_got_rx:
+
+        mov     si, [rx_payload_off]
+        cmp     byte ptr [si+7], 0
+        jne     short ndm_srv_fail
+
+        ; Verify payload length >= 16 header + 10 status = 26 bytes
+        cmp     word ptr [rx_payload_len], 26
+        jae     short ndm_len_ok
+        jmp     ndm_fail
+ndm_len_ok:
+
+        mov     ax, [si+16]                     ; generation lo
+        mov     dx, [si+18]                     ; generation hi
+        mov     bx, [si+20]                     ; flags (bit 0 = loaded)
+
+        test    bx, 0001h
+        jnz     short ndm_is_loaded
+
+        ; Server reports slot empty / ejected
+        mov     [reported_gen_lo], ax
+        mov     [reported_gen_hi], dx
+        mov     byte ptr [gen_valid], 1
+        cmp     byte ptr [media_state], MEDIA_EMPTY
+        je      short ndm_ok
+        mov     al, ND_EJECTED
+        jmp     short ndm_ret
+
+ndm_is_loaded:
+        cmp     byte ptr [media_state], MEDIA_EMPTY
+        jne     short ndm_chk_gen
+        ; Transitioned from EMPTY -> LOADED
+        mov     [reported_gen_lo], ax
+        mov     [reported_gen_hi], dx
+        mov     byte ptr [gen_valid], 1
+        mov     al, ND_CHANGED
+        jmp     short ndm_ret
+
+ndm_chk_gen:
+        cmp     byte ptr [gen_valid], 0
+        je      short ndm_store_ok
+        cmp     ax, [reported_gen_lo]
+        jne     short ndm_gen_chg
+        cmp     dx, [reported_gen_hi]
+        jne     short ndm_gen_chg
+        jmp     short ndm_ok
+
+ndm_gen_chg:
+        mov     [reported_gen_lo], ax
+        mov     [reported_gen_hi], dx
+        mov     al, ND_CHANGED
+        jmp     short ndm_ret
+
+ndm_store_ok:
+        mov     [reported_gen_lo], ax
+        mov     [reported_gen_hi], dx
+        mov     byte ptr [gen_valid], 1
+ndm_ok:
+        mov     al, ND_OK
+        jmp     short ndm_ret
+
+ndm_srv_fail:
+        add     si, 16
+        mov     di, offset str_unsup
+        mov     cx, 8                           ; "unsuppor"
+        call    mem_eq
+        je      short ndm_unsup
+
+        mov     di, offset str_no_sess
+        mov     cx, 7                           ; "no such"
+        call    mem_eq
+        je      short ndm_nosess
+
+ndm_fail:
+        mov     al, ND_FAIL
+        jmp     short ndm_ret
+ndm_timeout:
+        mov     al, ND_TIMEOUT
+        jmp     short ndm_ret
+ndm_unsup:
+        mov     byte ptr [server_has_op9], 0
+        mov     al, ND_UNSUP
+        jmp     short ndm_ret
+ndm_nosess:
+        mov     al, ND_NOSESS
+
+ndm_ret:
+        pop     dx
+        pop     cx
+        pop     bx
+        pop     di
+        pop     si
+        ret
+nd_media_status endp
 
 ; Send NetDrive v3 Connect request. Returns CF=0 on success, CF=1 on failure.
 nd_connect proc near
@@ -781,9 +1133,17 @@ ndc_copy_name:
         mov     [vol_sec_lo], ax
         mov     [vol_sec_hi], dx
         mov     byte ptr [media_state], MEDIA_LOADED
+        mov     byte ptr [gen_valid], 0
+        mov     word ptr [reported_gen_lo], 0
+        mov     word ptr [reported_gen_hi], 0
         call    get_ticks
         mov     [last_probe_tick], ax
 
+        ; Query initial generation via op 9 if server supports it
+        cmp     byte ptr [server_has_op9], 0
+        je      short ndc_done_ok
+        call    nd_media_status
+ndc_done_ok:
         pop     cx
         pop     di
         pop     si
@@ -1651,6 +2011,7 @@ pb_check_one:
 
 pb_found:
         mov     byte ptr [pkt_int_patch], al
+        mov     [cfg_pkt_int], al
 
         ; driver_info (AH=1, AL=FFh) - clobbers DS:SI with driver name!
         push    ds
@@ -1955,6 +2316,7 @@ os_ident        db      'LANDRV 0.4.0'
 str_med_chg     db      'medium c'
 str_med_ej      db      'medium e'
 str_no_sess     db      'no such'
+str_unsup       db      'unsuppor'
 
 ; Configuration (defaults, overwritten by INIT)
 cfg_valid       db      0
@@ -2000,6 +2362,10 @@ media_state     db      MEDIA_NONE
 changed_latch   db      0
 read_pending_chg db     0
 last_probe_tick dw      0
+server_has_op9  db      1
+gen_valid       db      0
+reported_gen_lo dw      0
+reported_gen_hi dw      0
 
 ; Wait / RX / Read Long scratch
 wait_mode       db      WAIT_NONE

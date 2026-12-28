@@ -539,7 +539,9 @@
       ],
       "category": "game",
       "executables": [],
-      "volume_labels": [],
+      "volume_labels": [
+        "DESCENT"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": true,
@@ -558,7 +560,11 @@
       ],
       "category": "game",
       "executables": [],
-      "volume_labels": [],
+      "volume_labels": [
+        "102RA",
+        "GAME104",
+        "Dark Forces"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": false,
@@ -735,14 +741,16 @@
       ],
       "category": "game",
       "executables": [],
-      "volume_labels": [],
+      "volume_labels": [
+        "SIMTOWER"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": false,
       "requires_cd_audio": false,
       "notes": "CD release. Mount the disc before launch if this copy asks for it.",
       "sources": [
-        "catalog knowledge, label not verified"
+        "disc image label"
       ]
     },
     {
@@ -839,14 +847,17 @@
       "executables": [
         "starcraft.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "BROODWAR"
+      ],
       "disc_count": 1,
       "disc_check_type": "copy_check",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Expansion disc check removed in 1.15.2, same as StarCraft.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -935,14 +946,16 @@
       "executables": [
         "fallout2.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "FALLOUT2"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Mount the Fallout 2 disc before launch for installs that read from the CD.",
       "sources": [
-        "catalog knowledge, label not verified"
+        "disc image label"
       ]
     },
     {
@@ -979,14 +992,20 @@
       "executables": [
         "bgmain.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "BG2_CD1",
+        "BG2_CD2",
+        "BG2_CD3",
+        "BG2_CD4"
+      ],
       "disc_count": 4,
       "disc_check_type": "multi_disc",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Four discs. Swap when the game asks, unless fully installed.",
       "sources": [
-        "redump"
+        "redump",
+        "disc image label"
       ]
     },
     {
@@ -1137,14 +1156,17 @@
       ],
       "category": "game",
       "executables": [],
-      "volume_labels": [],
+      "volume_labels": [
+        "NFSIISE"
+      ],
       "disc_count": 1,
       "disc_check_type": "copy_check",
       "requires_drive_cdrom": true,
       "requires_cd_audio": true,
       "notes": "Simple CD check on retail copies.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -1235,7 +1257,9 @@
       "executables": [
         "tomb.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "TOMBRAIDER"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": true,
@@ -1386,14 +1410,21 @@
       "executables": [
         "riven.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "RIVEN1",
+        "RIVEN2",
+        "RIVEN3",
+        "RIVEN4",
+        "RIVEN5"
+      ],
       "disc_count": 5,
       "disc_check_type": "multi_disc",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Five discs, one per age. Swap when the game moves to another age. PC/Mac hybrid discs.",
       "sources": [
-        "redump"
+        "redump",
+        "disc image label"
       ]
     },
     {
@@ -1427,14 +1458,21 @@
       "executables": [
         "Riven"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "RIVEN1",
+        "RIVEN2",
+        "RIVEN3",
+        "RIVEN4",
+        "RIVEN5"
+      ],
       "disc_count": 5,
       "disc_check_type": "multi_disc",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Five-disc hybrid release. Swap discs as the game moves between ages.",
       "sources": [
-        "redump"
+        "redump",
+        "disc image label"
       ]
     },
     {
@@ -1804,14 +1842,18 @@
       "executables": [
         "blood.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "BLOODCD1",
+        "BLCD2"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Build engine shooter on CD. Keep the Blood disc mounted while playing.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -1850,14 +1892,17 @@
         "quake3.exe",
         "Quake III Arena"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "QUAKE3"
+      ],
       "disc_count": 1,
       "disc_check_type": "copy_check",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Retail discs are checked at startup. Keep the Quake III Arena disc mounted.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -1871,14 +1916,17 @@
       "executables": [
         "shock2.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "SYSTEMSHOCK2"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Reads its data from the CD. Keep the System Shock 2 disc mounted.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -1892,14 +1940,17 @@
       "executables": [
         "unrealtournament.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "UT_CD1"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Keep the Unreal Tournament disc mounted while playing.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -1935,14 +1986,17 @@
       "executables": [
         "descent2.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "DESCENT_II"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "CD release streams movies and music from the disc.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -1955,14 +2009,17 @@
       "executables": [
         "hexen.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "HEXEN_V10"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": true,
       "requires_cd_audio": true,
       "notes": "CD release adds CD audio music.",
       "sources": [
-        "DOSBoxWiki"
+        "DOSBoxWiki",
+        "disc image label"
       ]
     },
     {
@@ -2020,14 +2077,17 @@
       "executables": [
         "heretic2.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "HERETIC_II"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Keep the Heretic II disc mounted while playing.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2086,14 +2146,17 @@
         "sc2000.exe",
         "simcity.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "SC2KCDROM"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "CD collection release. Keep the SimCity 2000 disc mounted.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2149,14 +2212,17 @@
       "executables": [
         "deusex.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "DeusEx_v1002f"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Keep the Deus Ex disc mounted while playing.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2170,14 +2236,17 @@
       "executables": [
         "maxpayne.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "Max Payne"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Keep the Max Payne disc mounted while playing.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2212,14 +2281,17 @@
       "executables": [
         "tomb2.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "tomb2"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": true,
       "requires_cd_audio": true,
       "notes": "Red Book CD audio soundtrack. Keep the Tomb Raider II disc mounted.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2540,14 +2612,18 @@
       "executables": [
         "jknight.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "JEDI_1",
+        "JEDI_2"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": true,
       "requires_cd_audio": true,
       "notes": "CD audio soundtrack. Keep the Jedi Knight disc mounted.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2603,14 +2679,17 @@
       "executables": [
         "carmaged.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "CARMAGEDDON"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_audio",
       "requires_drive_cdrom": true,
       "requires_cd_audio": true,
       "notes": "CD audio soundtrack on the CD release.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {
@@ -2666,14 +2745,18 @@
       "executables": [
         "comandos.exe"
       ],
-      "volume_labels": [],
+      "volume_labels": [
+        "Commandos",
+        "COMMANDOS"
+      ],
       "disc_count": 1,
       "disc_check_type": "cd_present",
       "requires_drive_cdrom": true,
       "requires_cd_audio": false,
       "notes": "Keep the Commandos disc mounted while playing.",
       "sources": [
-        "PCGamingWiki"
+        "PCGamingWiki",
+        "disc image label"
       ]
     },
     {

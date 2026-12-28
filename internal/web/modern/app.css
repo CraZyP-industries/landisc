@@ -43,3 +43,17 @@ td.path{overflow-wrap:anywhere}
 .close{position:absolute;right:10px;top:8px;background:transparent;border:0;color:var(--muted);font-size:22px;padding:0 6px}
 footer{color:var(--muted);text-align:center;padding:18px;font-size:13px}
 @media (max-width:600px){.top{flex-direction:column;gap:8px;align-items:flex-start}}
+
+.tabs{display:flex;gap:8px;margin:12px 0 4px;flex-wrap:wrap}
+.tab{background:var(--panel);color:var(--text);border:1px solid var(--line)}
+.tab.on{background:var(--accent);border-color:var(--accent);color:#06121f}
+.linkbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px}
+.linkitem{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.linkitem code{overflow-wrap:anywhere}
+.addclient{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.addclient input{min-width:180px;flex:1}
+.client-mac{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.client-card label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.client-card input,.client-card select{width:100%}
+.saved{color:var(--ok);font-size:13px;min-height:18px}
+@media (max-width:600px){.linkitem,.addclient{align-items:stretch}.linkitem button,.addclient button{width:100%}}

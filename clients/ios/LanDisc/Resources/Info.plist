@@ -43,7 +43,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LanDisc looks for your LanDisc server on your local network and controls its disc slots.</string>
+	<string>LanDisc uses your local network to discover and control your LanDisc server, so you can see and swap the discs in its slots.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_landisc._tcp</string>

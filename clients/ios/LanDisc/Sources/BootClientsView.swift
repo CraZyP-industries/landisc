@@ -9,6 +9,11 @@ struct BootClientsView: View {
     var body: some View {
         List {
             Section("Server") {
+                if model.isDemoMode {
+                    Label("Demo Mode: simulated server with sample discs.", systemImage: "sparkles")
+                        .font(.footnote)
+                        .foregroundStyle(.tint)
+                }
                 if let s = model.status {
                     LabeledContent("Name", value: model.currentServer?.name ?? s.name)
                     LabeledContent("Address", value: model.currentServer?.urlString ?? "")
@@ -39,7 +44,7 @@ struct BootClientsView: View {
                     Text("No status yet").foregroundStyle(.secondary)
                 }
                 Button("Switch or add server…") { showServers = true }
-                Button("Disconnect", role: .destructive) { model.disconnect() }
+                Button(model.isDemoMode ? "Leave Demo Mode" : "Disconnect", role: .destructive) { model.disconnect() }
             }
 
             Section {

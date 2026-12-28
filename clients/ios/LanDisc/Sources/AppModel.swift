@@ -7,7 +7,9 @@ import LanDiscKit
 final class AppModel: ObservableObject {
     @Published var savedServers: [SavedServer] = ServerStore.load()
     @Published var currentServer: SavedServer?
-    @Published var client: LanDiscAPIClient?
+    @Published var client: (any LanDiscClient)?
+    /// True while the app is connected to the in-memory demo server.
+    @Published var isDemoMode = false
 
     @Published var status: ServerStatus?
     @Published var slots: [Slot] = []
@@ -31,6 +33,11 @@ final class AppModel: ObservableObject {
     var installSlotName: String { status?.installSlot ?? "install" }
 
     init() {
+        // Launching with "-demo" opens Demo Mode directly (handy for screenshots and UI checks).
+        if ProcessInfo.processInfo.arguments.contains("-demo") {
+            Task { await startDemo() }
+            return
+        }
         if let id = ServerStore.lastServerID, let s = savedServers.first(where: { $0.id == id }) {
             connect(to: s, password: Keychain.password(for: s.id), announce: false)
         }
@@ -60,6 +67,7 @@ final class AppModel: ObservableObject {
             Keychain.setPassword(password, for: server.id)
             currentServer = server
             client = api
+            isDemoMode = false
             status = st
             await refreshAll()
             return nil
@@ -76,7 +84,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Connects to the built-in simulated demo server. Makes no network calls
+    /// and does not change the saved servers or the last real server used.
+    func startDemo() async {
+        let demo = DemoLanDiscClient()
+        client = demo
+        isDemoMode = true
+        currentServer = SavedServer(name: DemoLanDiscClient.serverName, urlString: DemoLanDiscClient.serverAddress)
+        banner = nil
+        await refreshAll()
+    }
+
     func disconnect() {
+        let wasDemo = isDemoMode
+        isDemoMode = false
         client = nil
         currentServer = nil
         status = nil
@@ -84,7 +105,9 @@ final class AppModel: ObservableObject {
         library = []
         bootClients = []
         hardware = []
-        ServerStore.lastServerID = nil
+        appCatalog = AppCatalog(entries: [], source: .libraryFallback)
+        // Leaving the demo keeps the last real server so it reconnects next launch.
+        if !wasDemo { ServerStore.lastServerID = nil }
     }
 
     func forget(_ server: SavedServer) {

@@ -7,7 +7,10 @@ struct RootView: View {
     var body: some View {
         Group {
             if model.isConnected {
-                MainTabView()
+                VStack(spacing: 0) {
+                    if model.isDemoMode { DemoModeBanner() }
+                    MainTabView()
+                }
             } else {
                 NavigationStack { ConnectView() }
             }
@@ -63,6 +66,33 @@ struct BannerView: View {
     }
 }
 
+/// Subtle strip shown above every tab while Demo Mode is active.
+struct DemoModeBanner: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sparkles")
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Demo Mode").font(.footnote.weight(.semibold))
+                Text("Simulated server with sample discs. Nothing leaves this device.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Use Real Server") { model.disconnect() }
+                .font(.footnote.weight(.semibold))
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(Color.accentColor.opacity(0.12))
+        .overlay(alignment: .bottom) { Divider() }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 struct MainTabView: View {
     var body: some View {
         TabView {
@@ -101,6 +131,28 @@ struct ConnectView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .listRowBackground(Color.clear)
+            }
+
+            Section {
+                Button {
+                    Task { await model.startDemo() }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "play.circle.fill")
+                            .font(.title2)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Try Demo Server").font(.body.weight(.semibold))
+                            Text("Explore sample retro discs without a LanDisc server.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }
+                }
+                .accessibilityIdentifier("tryDemoServer")
+            } footer: {
+                Text("Demo Mode runs a simulated LanDisc server on this device, so you can try slots, swapping, the library, and apps without connecting to anything.")
             }
 
             if !model.savedServers.isEmpty {

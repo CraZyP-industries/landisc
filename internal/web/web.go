@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/CraZyP-industries/landisc/internal/bootdb"
 	"github.com/CraZyP-industries/landisc/internal/command"
 	"github.com/CraZyP-industries/landisc/internal/library"
 	"github.com/CraZyP-industries/landisc/internal/slots"
@@ -40,6 +41,17 @@ type Server struct {
 	Version         string
 	Services        func() map[string]bool
 	Log             *slog.Logger
+
+	Boot interface {
+		Clients() []bootdb.Client
+		Catalog() []bootdb.Entry
+		Observe(mac, manufacturer, product, arch, platform string) bootdb.Client
+		Pin(mac string, label, osFamily, image *string) (bootdb.Client, error)
+	}
+	InstallSlot string
+	IQNPrefix   string
+	ISCSIPort   string
+	HTTPPort    string
 
 	evOnce sync.Once
 	evMu   sync.Mutex
@@ -81,6 +93,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/slots/", s.apiSlot)
 	mux.HandleFunc("/api/v1/events", s.apiEvents)
 	mux.HandleFunc("/mac/", s.macFiles)
+	mux.HandleFunc("/api/v1/boot/clients", s.bootClients)
+	mux.HandleFunc("/api/v1/boot/clients/", s.bootClient)
+	mux.HandleFunc("/api/v1/boot/hardware", s.bootHardware)
+	mux.HandleFunc("/boot/landisc.ipxe", s.bootIPXE)
+	mux.HandleFunc("/boot/ipxe-load", s.bootIPXELoad)
+	mux.HandleFunc("/boot/mac", s.bootMac)
 	return s.wrap(mux)
 }
 
@@ -382,15 +400,37 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	used, cap := s.Mgr.CacheUsage()
 	writeJSON(w, 200, map[string]any{
-		"name":           "LanDisc",
-		"version":        s.Version,
-		"uptime_seconds": int(time.Since(s.Started).Seconds()),
-		"slots":          len(s.Mgr.Slots()),
-		"images":         len(s.Mgr.Library().List()),
-		"services":       services,
-		"cache_bytes":    used,
-		"cache_max":      cap,
+		"name":             "LanDisc",
+		"version":          s.Version,
+		"uptime_seconds":   int(time.Since(s.Started).Seconds()),
+		"slots":            len(s.Mgr.Slots()),
+		"images":           len(s.Mgr.Library().List()),
+		"services":         services,
+		"cache_bytes":      used,
+		"cache_max":        cap,
+		"install_slot":     s.installSlot(),
+		"iscsi_iqn_prefix": s.iqnPrefix(),
+		"iscsi_port":       s.iscsiPort(),
+		"shares":           s.shareMeta(),
 	})
+}
+
+func (s *Server) installSlot() string {
+	if s.InstallSlot == "" {
+		return "install"
+	}
+	return s.InstallSlot
+}
+
+func (s *Server) shareMeta() map[string]any {
+	slot := s.installSlot()
+	return map[string]any{
+		"install_smb":   "//<host>/" + slot,
+		"install_afp":   "/mac/" + slot + "/",
+		"install_iscsi": s.iqnPrefix() + ":" + slot,
+		"views":         "views",
+		"views_mac":     "views-mac",
+	}
 }
 
 func (s *Server) apiImages(w http.ResponseWriter, r *http.Request) {
@@ -458,6 +498,19 @@ func (s *Server) apiSlot(w http.ResponseWriter, r *http.Request) {
 		st, err := s.Mgr.Get(name)
 		if err != nil {
 			apiError(w, 404, "slot_not_found", err.Error())
+			return
+		}
+		if r.URL.Query().Get("hash") == "1" {
+			sum, err := s.Mgr.ImageSHA256(name)
+			if err != nil {
+				apiError(w, 500, "hash_failed", err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{
+				"name": st.Name, "number": st.Number, "image": st.Image,
+				"generation": st.Generation, "state": st.State, "label": st.Label,
+				"format": st.Format, "sha256": sum,
+			})
 			return
 		}
 		writeJSON(w, 200, st)

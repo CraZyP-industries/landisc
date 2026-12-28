@@ -198,3 +198,7 @@ LanDisc reads `.dmg` UDIF images, including zlib-compressed UDZO and bzip2-compr
 ## iSCSI eject delay
 
 When `iscsi.eject_delay` is greater than zero, a swap or eject leaves the CD-ROM LUN without medium for that duration. After the delay, the new disc becomes ready and the next command reports a medium change.
+
+## Network boot
+
+LanDisc adds an `install` slot next to the disc slots. iPXE clients can open `/boot/landisc.ipxe`, and Classic Mac browsers can open `/boot/mac`. The hardware catalog recommends an installer from the machine manufacturer and product. See [docs/clients.md](docs/clients.md).

@@ -1,0 +1,426 @@
+entries:
+  - id: thinkpad-600
+    name: IBM ThinkPad 600
+    manufacturer: IBM
+    products: ["ThinkPad 600", "2645"]
+    arch: i386
+    platform: pcbios
+    era: "1998-1999"
+    os_families: [win98, win2k, linux]
+  - id: thinkpad-t2x
+    name: IBM ThinkPad T20/T21/T22/T23
+    manufacturer: IBM
+    products: ["ThinkPad T20", "ThinkPad T21", "ThinkPad T22", "ThinkPad T23", "2647", "2648"]
+    arch: i386
+    platform: pcbios
+    era: "2000-2002"
+    os_families: [win98, win2k, winxp, linux]
+  - id: thinkpad-t4x
+    name: IBM ThinkPad T40/T41/T42/T43
+    manufacturer: IBM
+    products: ["ThinkPad T40", "ThinkPad T41", "ThinkPad T42", "ThinkPad T43", "2373", "2374", "2668"]
+    arch: i386
+    platform: pcbios
+    era: "2003-2005"
+    os_families: [winxp, win2k, linux]
+  - id: thinkpad-x3x
+    name: IBM ThinkPad X30/X31/X32
+    manufacturer: IBM
+    products: ["ThinkPad X30", "ThinkPad X31", "ThinkPad X32", "2672", "2673"]
+    arch: i386
+    platform: pcbios
+    era: "2002-2005"
+    os_families: [winxp, win2k, linux]
+  - id: thinkpad-t60
+    name: Lenovo ThinkPad T60
+    manufacturer: Lenovo
+    products: ["ThinkPad T60", "1951", "2007", "2613"]
+    arch: i386
+    platform: pcbios
+    era: "2006-2007"
+    os_families: [winxp, win7, linux]
+  - id: optiplex-gx1
+    name: Dell OptiPlex GX1
+    manufacturer: Dell
+    products: ["OptiPlex GX1"]
+    arch: i386
+    platform: pcbios
+    era: "1998-1999"
+    os_families: [win98, win2k]
+  - id: optiplex-gx110
+    name: Dell OptiPlex GX110
+    manufacturer: Dell
+    products: ["OptiPlex GX110"]
+    arch: i386
+    platform: pcbios
+    era: "2000"
+    os_families: [win98, win2k, winxp]
+  - id: optiplex-gx260
+    name: Dell OptiPlex GX260
+    manufacturer: Dell
+    products: ["OptiPlex GX260"]
+    arch: i386
+    platform: pcbios
+    era: "2002-2003"
+    os_families: [winxp, win2k]
+  - id: optiplex-gx270
+    name: Dell OptiPlex GX270
+    manufacturer: Dell
+    products: ["OptiPlex GX270"]
+    arch: i386
+    platform: pcbios
+    era: "2003-2004"
+    os_families: [winxp, win2k, linux]
+  - id: optiplex-755
+    name: Dell OptiPlex 755
+    manufacturer: Dell
+    products: ["OptiPlex 755"]
+    arch: x86_64
+    platform: pcbios
+    era: "2007-2008"
+    os_families: [winxp, win7, linux]
+  - id: latitude-c600
+    name: Dell Latitude C600
+    manufacturer: Dell
+    products: ["Latitude C600"]
+    arch: i386
+    platform: pcbios
+    era: "2000-2001"
+    os_families: [win98, win2k, winxp]
+  - id: latitude-d600
+    name: Dell Latitude D600
+    manufacturer: Dell
+    products: ["Latitude D600"]
+    arch: i386
+    platform: pcbios
+    era: "2003-2004"
+    os_families: [winxp, win2k, linux]
+  - id: latitude-d630
+    name: Dell Latitude D630
+    manufacturer: Dell
+    products: ["Latitude D630"]
+    arch: x86_64
+    platform: pcbios
+    era: "2007-2008"
+    os_families: [winxp, win7, linux]
+  - id: compaq-deskpro
+    name: Compaq Deskpro
+    manufacturer: Compaq
+    products: ["Deskpro"]
+    arch: i386
+    platform: pcbios
+    era: "1996-2002"
+    os_families: [win98, win2k, winxp]
+  - id: compaq-armada
+    name: Compaq Armada
+    manufacturer: Compaq
+    products: ["Armada"]
+    arch: i386
+    platform: pcbios
+    era: "1997-2002"
+    os_families: [win98, win2k]
+  - id: hp-vectra
+    name: HP Vectra
+    manufacturer: Hewlett-Packard
+    products: ["Vectra"]
+    arch: i386
+    platform: pcbios
+    era: "1995-2002"
+    os_families: [win98, win2k, winxp]
+  - id: hp-pavilion
+    name: HP Pavilion
+    manufacturer: Hewlett-Packard
+    products: ["Pavilion"]
+    arch: i386
+    platform: pcbios
+    era: "1996-2006"
+    os_families: [win98, winxp]
+  - id: gateway
+    name: Gateway PC
+    manufacturer: Gateway
+    products: ["Gateway"]
+    arch: i386
+    platform: pcbios
+    era: "1996-2005"
+    os_families: [win98, winxp]
+  - id: sony-vaio
+    name: Sony VAIO
+    manufacturer: Sony
+    products: ["VAIO"]
+    arch: i386
+    platform: pcbios
+    era: "1997-2006"
+    os_families: [win98, winxp]
+  - id: asus-retro
+    name: ASUS retro motherboard
+    manufacturer: ASUS
+    products: ["ASUS", "P5", "P4", "A7"]
+    arch: i386
+    platform: pcbios
+    era: "1998-2008"
+    os_families: [win98, winxp, linux]
+  - id: gigabyte-retro
+    name: Gigabyte retro motherboard
+    manufacturer: Gigabyte
+    products: ["Gigabyte"]
+    arch: i386
+    platform: pcbios
+    era: "1998-2008"
+    os_families: [win98, winxp, linux]
+  - id: mac-68k
+    name: 68k Macintosh
+    manufacturer: Apple
+    products: ["Mac SE", "SE/30", "Quadra", "Centris", "LC III", "Macintosh IIci", "Classic"]
+    arch: m68k
+    platform: mac
+    era: "1987-1996"
+    os_families: [macos7, macos8]
+    mac_era: 68k
+  - id: powermac-g3
+    name: Power Macintosh G3
+    manufacturer: Apple
+    products: ["PowerMac1,1", "PowerMac1,2", "Power Macintosh G3", "PowerMac G3"]
+    arch: ppc
+    platform: mac
+    era: "1997-1999"
+    os_families: [macos8, macos9, macosx]
+    mac_era: ppc-os9
+  - id: powermac-g4
+    name: Power Mac G4
+    manufacturer: Apple
+    products: ["PowerMac3,1", "PowerMac3,3", "PowerMac3,4", "PowerMac3,5", "PowerMac3,6", "Power Mac G4"]
+    arch: ppc
+    platform: mac
+    era: "1999-2004"
+    os_families: [macos9, macosx]
+    mac_era: ppc-os9
+  - id: powermac-g5
+    name: Power Mac G5
+    manufacturer: Apple
+    products: ["PowerMac7,2", "PowerMac7,3", "PowerMac9,1", "PowerMac11,2", "Power Mac G5"]
+    arch: ppc
+    platform: mac
+    era: "2003-2006"
+    os_families: [macosx]
+    mac_era: ppc-osx
+  - id: imac-g3
+    name: iMac G3
+    manufacturer: Apple
+    products: ["iMac,1", "PowerMac2,1", "PowerMac2,2", "PowerMac4,1", "iMac G3"]
+    arch: ppc
+    platform: mac
+    era: "1998-2003"
+    os_families: [macos8, macos9, macosx]
+    mac_era: ppc-os9
+  - id: imac-g4
+    name: iMac G4
+    manufacturer: Apple
+    products: ["PowerMac4,2", "PowerMac4,5", "PowerMac6,1", "PowerMac6,3", "iMac G4"]
+    arch: ppc
+    platform: mac
+    era: "2002-2004"
+    os_families: [macos9, macosx]
+    mac_era: ppc-osx
+  - id: imac-g5
+    name: iMac G5
+    manufacturer: Apple
+    products: ["PowerMac8,1", "PowerMac8,2", "PowerMac12,1", "iMac G5"]
+    arch: ppc
+    platform: mac
+    era: "2004-2006"
+    os_families: [macosx]
+    mac_era: ppc-osx
+  - id: powerbook-g3
+    name: PowerBook G3
+    manufacturer: Apple
+    products: ["PowerBook G3", "PowerBook1,1", "PowerBook3,1"]
+    arch: ppc
+    platform: mac
+    era: "1997-2001"
+    os_families: [macos8, macos9, macosx]
+    mac_era: ppc-os9
+  - id: powerbook-g4
+    name: PowerBook G4
+    manufacturer: Apple
+    products: ["PowerBook G4", "PowerBook3,2", "PowerBook5,1", "PowerBook5,2", "PowerBook5,4", "PowerBook5,6", "PowerBook5,8", "PowerBook6,8"]
+    arch: ppc
+    platform: mac
+    era: "2001-2006"
+    os_families: [macos9, macosx]
+    mac_era: ppc-osx
+  - id: ibook-g3
+    name: iBook G3
+    manufacturer: Apple
+    products: ["iBook G3", "PowerBook2,1", "PowerBook2,2", "PowerBook4,1", "PowerBook4,3"]
+    arch: ppc
+    platform: mac
+    era: "1999-2003"
+    os_families: [macos9, macosx]
+    mac_era: ppc-os9
+  - id: ibook-g4
+    name: iBook G4
+    manufacturer: Apple
+    products: ["iBook G4", "PowerBook6,3", "PowerBook6,5", "PowerBook6,7"]
+    arch: ppc
+    platform: mac
+    era: "2003-2006"
+    os_families: [macosx]
+    mac_era: ppc-osx
+  - id: mac-mini-g4
+    name: Mac mini G4
+    manufacturer: Apple
+    products: ["PowerMac10,1", "PowerMac10,2", "Mac mini G4"]
+    arch: ppc
+    platform: mac
+    era: "2005"
+    os_families: [macosx]
+    mac_era: ppc-osx
+  - id: mac-mini-intel
+    name: Mac mini (Intel)
+    manufacturer: Apple
+    products: ["Macmini1,1", "Macmini2,1"]
+    arch: x86_64
+    platform: efi
+    era: "2006-2009"
+    os_families: [macosx, winxp, linux]
+    mac_era: intel
+  - id: imac-intel
+    name: iMac (Intel)
+    manufacturer: Apple
+    products: ["iMac4,1", "iMac4,2", "iMac5,1", "iMac6,1", "iMac7,1"]
+    arch: x86_64
+    platform: efi
+    era: "2006-2007"
+    os_families: [macosx, winxp, win7]
+    mac_era: intel
+  - id: macbook-intel
+    name: MacBook (Intel)
+    manufacturer: Apple
+    products: ["MacBook1,1", "MacBook2,1", "MacBook3,1"]
+    arch: x86_64
+    platform: efi
+    era: "2006-2008"
+    os_families: [macosx, winxp, linux]
+    mac_era: intel
+  - id: macbook-pro-intel
+    name: MacBook Pro (Intel)
+    manufacturer: Apple
+    products: ["MacBookPro1,1", "MacBookPro2,1", "MacBookPro2,2", "MacBookPro3,1"]
+    arch: x86_64
+    platform: efi
+    era: "2006-2008"
+    os_families: [macosx, winxp, win7]
+    mac_era: intel
+  - id: emulator-86box
+    name: 86Box
+    manufacturer: 86Box
+    products: ["86Box"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [dos, win98, winxp]
+  - id: emulator-pcem
+    name: PCem
+    manufacturer: PCem
+    products: ["PCem"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [dos, win98, winxp]
+  - id: emulator-dosbox
+    name: DOSBox
+    manufacturer: DOSBox
+    products: ["DOSBox"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [dos]
+  - id: emulator-qemu
+    name: QEMU
+    manufacturer: QEMU
+    products: ["Standard PC", "QEMU"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [dos, winxp, linux]
+  - id: emulator-bochs
+    name: Bochs
+    manufacturer: Bochs
+    products: ["Bochs"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [dos, win98, linux]
+  - id: emulator-seabios
+    name: SeaBIOS
+    manufacturer: SeaBIOS
+    products: ["SeaBIOS"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [dos, linux]
+  - id: emulator-virtualbox
+    name: VirtualBox
+    manufacturer: innotek
+    products: ["VirtualBox"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [winxp, win7, linux]
+  - id: emulator-vmware
+    name: VMware
+    manufacturer: VMware
+    products: ["VMware Virtual Platform", "VMware"]
+    arch: i386
+    platform: pcbios
+    era: emulator
+    os_families: [winxp, win7, linux]
+  - id: thinkpad-x40
+    name: IBM ThinkPad X40
+    manufacturer: IBM
+    products: ["ThinkPad X40", "2371"]
+    arch: i386
+    platform: pcbios
+    era: "2004-2005"
+    os_families: [winxp, linux]
+  - id: thinkpad-t30
+    name: IBM ThinkPad T30
+    manufacturer: IBM
+    products: ["ThinkPad T30", "2366"]
+    arch: i386
+    platform: pcbios
+    era: "2002"
+    os_families: [winxp, win2k, linux]
+  - id: optiplex-gx240
+    name: Dell OptiPlex GX240
+    manufacturer: Dell
+    products: ["OptiPlex GX240"]
+    arch: i386
+    platform: pcbios
+    era: "2001-2002"
+    os_families: [win2k, winxp]
+  - id: latitude-d610
+    name: Dell Latitude D610
+    manufacturer: Dell
+    products: ["Latitude D610"]
+    arch: i386
+    platform: pcbios
+    era: "2005"
+    os_families: [winxp, linux]
+  - id: compaq-evo
+    name: Compaq Evo
+    manufacturer: Compaq
+    products: ["Evo"]
+    arch: i386
+    platform: pcbios
+    era: "2001-2003"
+    os_families: [win2k, winxp]
+  - id: powerbook-g4-titanium
+    name: PowerBook G4 Titanium
+    manufacturer: Apple
+    products: ["PowerBook3,4", "PowerBook3,5", "Titanium"]
+    arch: ppc
+    platform: mac
+    era: "2001-2003"
+    os_families: [macos9, macosx]
+    mac_era: ppc-os9

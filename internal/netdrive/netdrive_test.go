@@ -574,3 +574,104 @@ func sessionOwnedBy(srv *Server, id uint16, ip net.IP) bool {
 	sess := srv.sessions[id]
 	return sess != nil && sess.client == clientIP(&net.UDPAddr{IP: ip})
 }
+
+func TestMediaStatusOp9(t *testing.T) {
+	dir := t.TempDir()
+	iso1 := filepath.Join(dir, "alpha.iso")
+	iso2 := filepath.Join(dir, "beta.iso")
+	makeISO(t, iso1, 24)
+	makeISO(t, iso2, 40)
+
+	ts := &testSlots{slots: []Slot{{Name: "disc1", Path: iso1, Generation: 1, Loaded: true}}}
+	srv := &Server{LibraryRoot: dir, Slots: ts.list}
+	c := startServer(t, srv)
+
+	// Connect to disc1 (generation 1, 24 sectors)
+	r := xfer(t, c, buildConnect(3, 1, clientOptical, 512, "disc1"))
+	if r.h.Result != resultOK {
+		t.Fatalf("connect failed: %q", r.body)
+	}
+	sess := r.h.Session
+
+	// 1. Loaded state: op 9 returns gen=1, flags=loaded|slotBacked, sectors=24
+	r = xfer(t, c, buildCmd(3, sess, 2, opMediaStatus, 0, 0, nil))
+	if r.h.Result != resultOK || len(r.raw) != headerV3+10 || len(r.body) != 10 {
+		t.Fatalf("op9 loaded: res=%d raw=%d body=%d %q", r.h.Result, len(r.raw), len(r.body), r.body)
+	}
+	gen := binary.LittleEndian.Uint32(r.body[0:4])
+	flags := binary.LittleEndian.Uint16(r.body[4:6])
+	sectors := binary.LittleEndian.Uint32(r.body[6:10])
+	if gen != 1 || flags != (mediaFlagLoaded|mediaFlagSlotBacked) || sectors != 24 {
+		t.Fatalf("op9 loaded mismatch: gen=%d flags=0x%x sectors=%d", gen, flags, sectors)
+	}
+
+	// 2. Hot-swap to beta.iso (generation 2, 40 sectors): op 9 succeeds and reports new gen & sectors
+	ts.set([]Slot{{Name: "disc1", Path: iso2, Generation: 2, Loaded: true}})
+	r = xfer(t, c, buildCmd(3, sess, 3, opMediaStatus, 0, 0, nil))
+	if r.h.Result != resultOK || len(r.body) != 10 {
+		t.Fatalf("op9 after swap should succeed: res=%d %q", r.h.Result, r.body)
+	}
+	gen = binary.LittleEndian.Uint32(r.body[0:4])
+	flags = binary.LittleEndian.Uint16(r.body[4:6])
+	sectors = binary.LittleEndian.Uint32(r.body[6:10])
+	if gen != 2 || flags != (mediaFlagLoaded|mediaFlagSlotBacked) || sectors != 40 {
+		t.Fatalf("op9 swapped mismatch: gen=%d flags=0x%x sectors=%d", gen, flags, sectors)
+	}
+
+	// 3. Eject slot (generation 3, Loaded=false): op 9 succeeds with loaded=0, sectors=0
+	ts.set([]Slot{{Name: "disc1", Path: "", Generation: 3, Loaded: false}})
+	r = xfer(t, c, buildCmd(3, sess, 4, opMediaStatus, 0, 0, nil))
+	if r.h.Result != resultOK || len(r.body) != 10 {
+		t.Fatalf("op9 after eject should succeed: res=%d %q", r.h.Result, r.body)
+	}
+	gen = binary.LittleEndian.Uint32(r.body[0:4])
+	flags = binary.LittleEndian.Uint16(r.body[4:6])
+	sectors = binary.LittleEndian.Uint32(r.body[6:10])
+	if gen != 3 || flags != mediaFlagSlotBacked || sectors != 0 {
+		t.Fatalf("op9 ejected mismatch: gen=%d flags=0x%x sectors=%d", gen, flags, sectors)
+	}
+
+	// 4. Reload slot (generation 4, Loaded=true): op 9 reports loaded again
+	ts.set([]Slot{{Name: "disc1", Path: iso1, Generation: 4, Loaded: true}})
+	r = xfer(t, c, buildCmd(3, sess, 5, opMediaStatus, 0, 0, nil))
+	if r.h.Result != resultOK || len(r.body) != 10 {
+		t.Fatalf("op9 after reload should succeed: res=%d %q", r.h.Result, r.body)
+	}
+	gen = binary.LittleEndian.Uint32(r.body[0:4])
+	flags = binary.LittleEndian.Uint16(r.body[4:6])
+	sectors = binary.LittleEndian.Uint32(r.body[6:10])
+	if gen != 4 || flags != (mediaFlagLoaded|mediaFlagSlotBacked) || sectors != 24 {
+		t.Fatalf("op9 reloaded mismatch: gen=%d flags=0x%x sectors=%d", gen, flags, sectors)
+	}
+
+	// 5. Unknown op (99) still fails with "unsupported operation"
+	r = xfer(t, c, buildCmd(3, sess, 6, 99, 0, 0, nil))
+	if r.h.Result != resultFail || string(r.body) != "unsupported operation" {
+		t.Fatalf("unknown op: res=%d body=%q", r.h.Result, r.body)
+	}
+
+	// 6. Unknown session fails with "no such session"
+	r = xfer(t, c, buildCmd(3, 60000, 1, opMediaStatus, 0, 0, nil))
+	if r.h.Result != resultFail || string(r.body) != "no such session" {
+		t.Fatalf("unknown session op9: res=%d body=%q", r.h.Result, r.body)
+	}
+
+	// 7. Direct library image (not slot-backed): flags = mediaFlagLoaded only (slot-backed bit 0)
+	libDir := filepath.Join(dir, "lib")
+	makeFloppy(t, filepath.Join(libDir, "boot.img"), 16)
+	srv2 := &Server{LibraryRoot: libDir}
+	c2 := startServer(t, srv2)
+	r = xfer(t, c2, buildConnect(3, 1, clientBlock, 512, "boot.img"))
+	if r.h.Result != resultOK {
+		t.Fatalf("floppy connect failed: %q", r.body)
+	}
+	r = xfer(t, c2, buildCmd(3, r.h.Session, 2, opMediaStatus, 0, 0, nil))
+	if r.h.Result != resultOK || len(r.body) != 10 {
+		t.Fatalf("floppy op9: res=%d body=%q", r.h.Result, r.body)
+	}
+	flags = binary.LittleEndian.Uint16(r.body[4:6])
+	sectors = binary.LittleEndian.Uint32(r.body[6:10])
+	if flags != mediaFlagLoaded || sectors != 16 {
+		t.Fatalf("floppy op9 mismatch: flags=0x%x sectors=%d", flags, sectors)
+	}
+}

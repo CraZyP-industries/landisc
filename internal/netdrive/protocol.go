@@ -33,6 +33,7 @@ const (
 	opMarkCP      = 6
 	opGotoCP      = 7
 	opListCP      = 8
+	opMediaStatus = 9 // LanDisc v0.4.0 optional extension
 	opReadAhead   = 128
 
 	clientUnknown = 0
@@ -43,6 +44,9 @@ const (
 	resultFail = 1
 
 	flagReadOnly = 1 << 0
+
+	mediaFlagLoaded     = 1 << 0
+	mediaFlagSlotBacked = 1 << 1
 
 	headerV12 = 14
 	headerV3  = 16

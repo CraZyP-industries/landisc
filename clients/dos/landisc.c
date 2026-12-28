@@ -500,6 +500,222 @@ static int run_tui(void) {
     return 0;
 }
 
+
+/* ---- LANDRV.SYS private IOCTL control via INT 2Fh AX=1510h ---- */
+
+#pragma pack(1)
+typedef struct {
+    unsigned char  len;
+    unsigned char  unit;
+    unsigned char  cmd;
+    unsigned short status;
+    unsigned char  reserved[8];
+    unsigned char  media;
+    unsigned short buf_off;
+    unsigned short buf_seg;
+    unsigned short count;
+    unsigned short start;
+    unsigned long  vol_ptr;
+} CdIoctlReq;
+
+typedef struct {
+    unsigned char  subcmd;
+    unsigned char  sig[2];      /* 'L', 'D' */
+    unsigned char  ver_major;
+    unsigned char  ver_minor;
+    unsigned char  server_ip[4];
+    unsigned short session;
+    unsigned long  generation;
+    unsigned char  media_state; /* 0=NONE, 1=LOADED, 2=EMPTY */
+    unsigned char  flags;       /* bit0=bound, bit1=op9, bit2=ejected, bit3=valid */
+    unsigned char  pkt_int;
+    char           slot_name[14];
+} LanDrvStatus;
+#pragma pack()
+
+static int cd_send_ioctl(int drive_num, unsigned char cmd, void *buf, unsigned short len) {
+    CdIoctlReq req;
+    union REGS r;
+    struct SREGS sr;
+    void far *fp_buf = (void far *)buf;
+    void far *fp_req = (void far *)&req;
+
+    memset(&req, 0, sizeof(req));
+    req.len     = sizeof(req);
+    req.unit    = 0;
+    req.cmd     = cmd;
+    req.buf_off = FP_OFF(fp_buf);
+    req.buf_seg = FP_SEG(fp_buf);
+    req.count   = len;
+
+    segread(&sr);
+    sr.es   = FP_SEG(fp_req);
+    r.x.bx  = FP_OFF(fp_req);
+    r.x.ax  = 0x1510;
+    r.x.cx  = (unsigned short)drive_num;
+    int86x(0x2F, &r, &r, &sr);
+
+    return (req.status & 0x8000) ? 0 : 1;
+}
+
+static int find_landrv_drive(int *out_drive, LanDrvStatus *out_st) {
+    int first_drive = 0;
+    int count = check_mscdex(&first_drive, NULL, NULL);
+    int i;
+
+    if (count <= 0) {
+        return -1; /* No MSCDEX/SHSUCDX */
+    }
+    for (i = 0; i < count; i++) {
+        LanDrvStatus st;
+        memset(&st, 0, sizeof(st));
+        st.subcmd = 0xE0;
+        if (cd_send_ioctl(first_drive + i, 3, &st, sizeof(st)) &&
+            st.sig[0] == 'L' && st.sig[1] == 'D') {
+            if (out_drive) *out_drive = first_drive + i;
+            if (out_st) *out_st = st;
+            return 1;
+        }
+    }
+    return 0; /* Redirector loaded, but no LANDRV.SYS drive */
+}
+
+static void cd_notify_media_changed(int drive_num) {
+    unsigned char mc[2];
+    mc[0] = 9; /* IOCTL Input 9: Media Changed */
+    mc[1] = 0;
+    cd_send_ioctl(drive_num, 3, mc, sizeof(mc));
+}
+
+static const char *media_state_name(unsigned char st, unsigned char flags) {
+    if (flags & 0x04) return "DETACHED";
+    if (st == 1) return "LOADED";
+    if (st == 2) return "EMPTY";
+    return "NONE";
+}
+
+static void print_landrv_status(int drive_num, const LanDrvStatus *st) {
+    char slot[15];
+    memcpy(slot, st->slot_name, 14);
+    slot[14] = '\0';
+
+    printf("Drive:         %c:\n", 'A' + drive_num);
+    printf("Driver:        LANDRV.SYS v%u.%u\n", st->ver_major, st->ver_minor);
+    printf("Server:        %u.%u.%u.%u\n",
+           st->server_ip[0], st->server_ip[1], st->server_ip[2], st->server_ip[3]);
+    printf("Slot:          %s\n", slot[0] ? slot : "(none)");
+    if (st->session) {
+        printf("Session:       %u\n", st->session);
+    } else {
+        printf("Session:       none\n");
+    }
+    printf("Generation:    %lu\n", st->generation);
+    printf("Media state:   %s\n", media_state_name(st->media_state, st->flags));
+    if (st->flags & 0x01) {
+        printf("Packet driver: INT 0x%02X (bound)\n", st->pkt_int);
+    } else if (st->pkt_int) {
+        printf("Packet driver: INT 0x%02X (not yet bound)\n", st->pkt_int);
+    } else {
+        printf("Packet driver: auto-scan (not yet bound)\n");
+    }
+    printf("Media status:  %s\n", (st->flags & 0x02) ? "op 9 (v0.4.0)" : "fallback probe (v0.3.0)");
+}
+
+static int cmd_landrv_drive(void) {
+    int drv = 0;
+    LanDrvStatus st;
+    int rc = find_landrv_drive(&drv, &st);
+    if (rc < 0) {
+        printf("No MSCDEX/SHSUCDX CD-ROM redirector detected.\n");
+        return 1;
+    }
+    if (rc == 0) {
+        printf("No LANDRV.SYS drive found.\n");
+        return 1;
+    }
+    print_landrv_status(drv, &st);
+    return 0;
+}
+
+static int cmd_landrv_attach(const char *slot_name) {
+    int drv = 0;
+    LanDrvStatus st;
+    unsigned char buf[17];
+    int rc = find_landrv_drive(&drv, &st);
+    if (rc < 0) {
+        printf("No MSCDEX/SHSUCDX CD-ROM redirector detected.\n");
+        return 1;
+    }
+    if (rc == 0) {
+        printf("No LANDRV.SYS drive found.\n");
+        return 1;
+    }
+    memset(buf, 0, sizeof(buf));
+    buf[0] = 0xE1;
+    strncpy((char *)(buf + 1), slot_name, 15);
+    if (!cd_send_ioctl(drv, 12, buf, sizeof(buf))) {
+        printf("LANDRV.SYS attach failed on %c:.\n", 'A' + drv);
+        return 1;
+    }
+    cd_notify_media_changed(drv);
+    memset(&st, 0, sizeof(st));
+    st.subcmd = 0xE0;
+    cd_send_ioctl(drv, 3, &st, sizeof(st));
+    printf("Attached %c: to slot '%s' (%s, session %u, gen %lu).\n",
+           'A' + drv, st.slot_name, media_state_name(st.media_state, st.flags),
+           st.session, st.generation);
+    return 0;
+}
+
+static int cmd_landrv_detach(void) {
+    int drv = 0;
+    LanDrvStatus st;
+    unsigned char cmd = 0xE2;
+    int rc = find_landrv_drive(&drv, &st);
+    if (rc < 0) {
+        printf("No MSCDEX/SHSUCDX CD-ROM redirector detected.\n");
+        return 1;
+    }
+    if (rc == 0) {
+        printf("No LANDRV.SYS drive found.\n");
+        return 1;
+    }
+    if (!cd_send_ioctl(drv, 12, &cmd, 1)) {
+        printf("LANDRV.SYS detach failed on %c:.\n", 'A' + drv);
+        return 1;
+    }
+    cd_notify_media_changed(drv);
+    printf("Detached LANDRV.SYS drive %c:.\n", 'A' + drv);
+    return 0;
+}
+
+static int cmd_landrv_refresh(void) {
+    int drv = 0;
+    LanDrvStatus st;
+    unsigned char cmd = 0xE3;
+    int rc = find_landrv_drive(&drv, &st);
+    if (rc < 0) {
+        printf("No MSCDEX/SHSUCDX CD-ROM redirector detected.\n");
+        return 1;
+    }
+    if (rc == 0) {
+        printf("No LANDRV.SYS drive found.\n");
+        return 1;
+    }
+    if (!cd_send_ioctl(drv, 12, &cmd, 1)) {
+        printf("LANDRV.SYS refresh failed on %c:.\n", 'A' + drv);
+        return 1;
+    }
+    cd_notify_media_changed(drv);
+    memset(&st, 0, sizeof(st));
+    st.subcmd = 0xE0;
+    cd_send_ioctl(drv, 3, &st, sizeof(st));
+    printf("Refreshed %c: slot '%s' (%s, session %u, gen %lu).\n",
+           'A' + drv, st.slot_name, media_state_name(st.media_state, st.flags),
+           st.session, st.generation);
+    return 0;
+}
+
 /* ---- CLI entry point ---- */
 
 static void usage(void) {
@@ -511,6 +727,10 @@ static void usage(void) {
     printf("  LANDISC STATUS                                     Show slot status\n");
     printf("  LANDISC LIST                                       Show library\n");
     printf("  LANDISC CHECK                                      Driver & RAM check\n");
+    printf("  LANDISC DRIVE                                      Show LANDRV.SYS status\n");
+    printf("  LANDISC ATTACH <slot>                              Switch LANDRV.SYS slot\n");
+    printf("  LANDISC DETACH                                     Disconnect LANDRV.SYS\n");
+    printf("  LANDISC REFRESH                                    Force media check\n");
 }
 
 int main(int argc, char **argv) {
@@ -542,6 +762,19 @@ int main(int argc, char **argv) {
     if (stricmp(argv[argi], "CHECK") == 0) {
         print_driver_report_stdout();
         return 0;
+    }
+    if (stricmp(argv[argi], "DRIVE") == 0) {
+        return cmd_landrv_drive();
+    }
+    if (stricmp(argv[argi], "ATTACH") == 0) {
+        if (argi + 1 >= argc) { usage(); return 1; }
+        return cmd_landrv_attach(argv[argi + 1]);
+    }
+    if (stricmp(argv[argi], "DETACH") == 0) {
+        return cmd_landrv_detach();
+    }
+    if (stricmp(argv[argi], "REFRESH") == 0) {
+        return cmd_landrv_refresh();
     }
     if (stricmp(argv[argi], "STATUS") == 0) {
         int i;

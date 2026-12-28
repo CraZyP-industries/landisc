@@ -6,6 +6,36 @@ LanDisc serves extracted slot views. After a swap, refresh the client view.
 
 Use the `_LANDISC` control share or Telnet on port 2323. `LANDISC.BAT` can load and eject slots. HTTP `/do?slot=disc1&image=dos/doom.iso&action=load` also works from a DOS HTTP client.
 
+### mTCP NetDrive virtual CD-ROM and floppy drives
+
+LanDisc can act as an mTCP NetDrive server. This gives MS-DOS and Windows 3.1 a real CD-ROM device (used through `MSCDEX` or `SHSUCDX`) and floppy or hard-disk images as drive letters, without the Microsoft SMB client.
+
+The server is off by default. Turn it on with `netdrive.enabled: true` (or `LANDISC_NETDRIVE_ENABLED=true`). It listens on UDP port 2002 unless `netdrive.listen` or `LANDISC_NETDRIVE_LISTEN` changes it. With bridge networking, publish `2002:2002/udp`. Everything is read-only, so a retro client cannot change library images.
+
+Lean DOS setup (about 19.8 KB loaded low, close to 0 KB of conventional memory with `DOS=HIGH,UMB`):
+
+```
+REM CONFIG.SYS
+DOS=HIGH,UMB
+DEVICE=C:\MTCP\NETDRIVE.SYS -d:1 -c:1
+
+REM AUTOEXEC.BAT
+LH C:\DRIVERS\PKTDRV.COM 0x60
+SET MTCPCFG=C:\MTCP\MTCP.CFG
+LH C:\MTCP\SHSUCDX /D:NETCD000
+C:\MTCP\NETDRIVE CONNECT landisc:2002 disc1 X:
+```
+
+Measured footprint: `NETDRIVE.SYS` 9.1 KB, packet driver 4.6 KB, `SHSUCDX` 6.1 KB. `SHSUCDX` is smaller than `MSCDEX` (about 27 KB). `DEVICE=NETDRIVE.SYS -c:1` creates one CD-ROM unit; `-d:1` reserves one block-device drive letter for floppy or disk images. Use `NETDRIVE CONNECT landisc:2002 boot.img D:` for a floppy image, and `NETDRIVE DISCONNECT` to release it.
+
+Names:
+
+- A slot name (`disc1`, `disc2`, ..., `install`) serves that slot's cooked image, `slots/<slot>/raw/disc.iso`. `disc1.iso` also works.
+- A library floppy or disk image is served by file name or library path: `.img`, `.ima`, `.vfd`, `.dsk`, `.flp`. A bare name must be unique.
+- Library `.iso` files can also be opened by name without loading a slot.
+
+Protocol notes: protocol versions 1, 2 and 3 are accepted. Client type 1 is the DOS block device (512-byte sectors) and client type 2 is the DOS CD-ROM device. The DOS CD-ROM client still talks in 512-byte blocks and multiplies CD sector numbers by four, and the connect reply for client type 2 returns the 2048-byte sector count, the lead-out MSF, and the 64-bit image size. Protocol v3 read-ahead hints are honored. If a slot is swapped or ejected, reads on the old session fail with "medium changed" so the client can reconnect and see the new disc. `GET /api/v1/status` reports `netdrive_enabled` and `netdrive_port`.
+
 ## Windows 9x
 
 Map `\\LANDISC\disc1` over SMB1. If the name does not resolve, connect by IP and use LMHOSTS. Refresh Explorer with F5 after a swap.

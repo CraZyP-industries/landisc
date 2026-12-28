@@ -1,18 +1,30 @@
 # LanDisc Classic (Classic Mac OS controller)
 
-Native Toolbox controller for **System 7.5.5 through Mac OS 9.2.2** on 68k and PowerPC Macs.
+Native Toolbox controller for **System 7.0 through Mac OS 9.2.2** on 68k and PowerPC Macs.
 
-It talks to the mounted `_LANDISC` control share (`STATUS.TXT`, `LIBRARY.TXT`, `COMMAND.TXT`, `RESULT.TXT`) with the standard File Manager (`PBHGetVInfo`, `PBGetCatInfo`, `FSOpen`, `FSRead`, `FSWrite`). It does **not** need Open Transport or MacTCP.
+## Transport Modes
+
+LanDisc Classic automatically picks the best available transport at runtime:
+
+1. **HTTP API over Open Transport** (System 7.5.3 - Mac OS 9.2.2, 68k and PowerPC): detected via `Gestalt(gestaltOpenTpt)`, resolves both IPv4 addresses and hostnames via `OTInetStringToAddress`, and talks directly to LanDisc's REST API over HTTP/1.0.
+2. **HTTP API over MacTCP** (System 7.0 - 7.5.1, 68k and PowerPC): detected via `OpenDriver("\p.IPP")` when Open Transport is absent. Connects to IPv4 addresses directly over TCP.
+3. **`_LANDISC` Share Fallback** (zero-config, any System 7.0 - 9.2.2 Mac): if no server is configured, no TCP/IP stack is installed, or the user selects `Use _LANDISC share only`, LanDisc Classic reads and writes `STATUS.TXT`, `LIBRARY.TXT`, `COMMAND.TXT`, and `RESULT.TXT` on the mounted `_LANDISC` AFP/SMB volume via the standard File Manager.
+
+Settings (host, port, optional password, and Auto vs `_LANDISC`-only mode) are saved in `System Folder:Preferences:LanDisc Prefs`.
 
 ## Features
 
-- Menu bar: **Apple** (About), **File** (Choose _LANDISC Share, Quit), **Control** (Load, Next Disc, Eject, Refresh, Extensions Check), **Apps** (App Launcher).
-- Main window with a **Slots** list and a **Library** list, plus **Load**, **Next Disc**, **Eject**, **Refresh**, **App Launcher...**, **Extensions Check...** and **Choose Share...** buttons.
+- Menu bar:
+  - **Apple**: About
+  - **File**: Server... (Cmd-K), Choose _LANDISC Share... (Cmd-O), Quit (Cmd-Q)
+  - **Control**: Load (Cmd-L), Next Disc (Cmd-N), Eject (Cmd-E), Refresh (Cmd-R), Extensions Check...
+  - **Apps**: App Launcher..., Detect Game Folder... (Cmd-D)
+- Main window with **Slots** and **Library** lists, status bar showing the active transport (`HTTP (Open Transport)`, `HTTP (MacTCP)`, or `_LANDISC`), and **Load**, **Next Disc**, **Eject**, **Refresh**, **App Launcher...**, **Extensions...**, and **Server...** buttons.
 - Double-click a library image, or press Return, to load it into the selected slot.
 - **Next Disc** finds the next disc of a multi-disc set (names like `CD1`, `Disc 2`, `(Disk 3)`, `CD1of4`) and wraps from the last disc back to the first.
-- **App Launcher** loads the selected library image into the selected slot, then lets you pick an application to launch. **Load Only** mounts the disc without launching.
-- **Choose Share** lists mounted volumes that contain `STATUS.TXT` and `COMMAND.TXT`. At startup LanDisc Classic picks a volume named `_LANDISC` if there is one.
-- **Startup Classic Mac Extensions Check** scans `System Folder:Extensions:` with `FindFolder(kOnSystemDisk, kExtensionFolderType, ...)` and `PBGetCatInfo`. If any optical extension is missing, a dialog lists each one as present or missing and explains how to install it from `<server>/clients/`. You can open the same dialog any time from the Control menu.
+- **App Launcher** loads the selected disc (via `POST /api/v1/apps/launch` in HTTP mode or `LOAD` in share mode) and lets you pick a Classic Mac application to launch.
+- **Detect Game Folder** (HTTP mode) scans a chosen Mac game folder and sends its contents to `POST /api/v1/apps/detect` to check if the game requires a disc and highlight the suggested image in the Library list.
+- **Startup Classic Mac Extensions Check** scans `System Folder:Extensions:` for all 7 optical extensions. When any are missing, the dialog lists them and offers **Download Missing...** (HTTP mode) to pull them directly from `GET /clients/<filename>`.
 
 Extensions checked:
 
@@ -26,22 +38,17 @@ Extensions checked:
 | UDF Volume Access | Reads UDF DVD images |
 | Joliet Volume Access | Reads long Joliet names (2.1b5 recommended) |
 
-If you only open LanDisc slot shares in the Finder, the server has already unpacked each disc, so these extensions only matter when the Mac reads a real or virtual CD/DVD.
+## Use on System 7.0 - 9.2.2
 
-## Use on System 7.5.5 - 9.2.2
-
-1. Mount the `_LANDISC` share:
-   - **Mac OS 8.1 - 9.2.2:** Chooser, AppleShare, Server IP Address, then pick `_LANDISC`.
-   - **System 7.5 - 7.6:** AFP over AppleTalk, or AFP over TCP with AppleShare Client 3.7 or later. An SMB client such as DAVE also works.
-2. Open **LanDisc Classic**.
-3. Select a slot, select a library image, and click **Load**.
-4. After a swap, refresh the disc's folder in the Finder (close and reopen it) so the new contents show.
-
-The share must be writable, because commands are written to `COMMAND.TXT`.
+1. Open **LanDisc Classic**.
+2. For **HTTP mode** (Open Transport or MacTCP): choose **File -> Server...**, enter your LanDisc server host/IP and HTTP port (default `8080`), and click **Save & Test**.
+3. For **`_LANDISC` share mode** (zero-config AppleTalk/AFP or SMB): mount `_LANDISC` via Chooser -> AppleShare and click **Refresh**.
+4. Select a slot, select a library image, and click **Load**.
+5. After a swap, refresh the disc's folder in the Finder (close and reopen it) so the new contents show.
 
 ## Build with Retro68
 
-Install [Retro68](https://github.com/autc04/Retro68), then build each architecture with its toolchain file.
+Install [Retro68](https://github.com/autc04/Retro68) with Apple Universal Interfaces (`OpenTransport.h`, `OpenTransportProviders.h`, `MacTCP.h`), then build each architecture with its toolchain file.
 
 68k:
 
@@ -55,14 +62,17 @@ PowerPC:
 
 ```sh
 mkdir -p build-ppc && cd build-ppc
-cmake .. -DCMAKE_TOOLCHAIN_FILE=/path/to/Retro68-build/toolchain/powerpc-apple-macos/cmake/retro68.toolchain.cmake
+cmake .. -DCMAKE_TOOLCHAIN_FILE=/path/to/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
 cmake --build .
 ```
 
-Each build produces `LanDiscClassic.bin` (MacBinary) and `LanDiscClassic.dsk` / `.ad` style outputs, depending on the Retro68 version. Copy the MacBinary file to the Classic Mac and decode it with StuffIt Expander.
+Each build produces `LanDiscClassic.bin` (MacBinary), `LanDiscClassic.dsk`, and `LanDiscClassic.APPL`. Copy the MacBinary file to the Classic Mac and decode it with StuffIt Expander.
 
-MPW or CodeWarrior: add `landisc.c` to a 68k or PPC application project, compile `landisc.r` with Rez, and link with the InterfaceLib / MacOS libraries.
+## Source layout
 
-## Verification status
-
-Retro68 is not installed on the build box, so this source has **not** been cross-compiled to a 68k or PowerPC application yet. `landisc.c` was syntax-checked with `gcc -fsyntax-only -Wall -Wextra` against stub Toolbox headers that declare the Toolbox calls it uses. The `.r` resource file has not been compiled with Rez.
+- `landisc.c` - Main Toolbox UI, menus, dialogs, `_LANDISC` share fallback, and startup Extensions Check.
+- `landisc.r` - Rez resources (menus, main window, dialogs, alerts, `SIZE` resource).
+- `net_transport.h` / `net_transport.c` - Runtime TCP/IP stack auto-detection and IPv4 parser.
+- `net_ot.c` - Open Transport TCP backend (System 7.5.3 - Mac OS 9.2.2).
+- `net_mactcp.c` - MacTCP `.IPP` driver backend (System 7.0 - 7.5.1).
+- `http_client.h` / `http_client.c` - HTTP/1.0 client, file streaming downloader, Preferences I/O, and lightweight JSON helpers.

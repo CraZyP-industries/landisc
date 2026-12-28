@@ -1,11 +1,15 @@
 /*
- * LanDisc Classic - Classic Mac OS controller (System 7.5.5 - Mac OS 9.2.2, 68k + PowerPC)
+ * LanDisc Classic - Classic Mac OS controller (System 7.0 - Mac OS 9.2.2)
  *
- * Talks to the mounted _LANDISC control share (AFP or SMB) with the standard
- * File Manager (PBHGetVInfo, PBGetCatInfo, FSOpen / FSRead / FSWrite).
- * No Open Transport or MacTCP is needed.
+ * Talks to LanDisc over HTTP/1.0 using Open Transport (System 7.5.3 - 9.2.2)
+ * or MacTCP (System 7.0 - 7.5.1), and falls back seamlessly to the mounted
+ * _LANDISC AFP/SMB File Manager share when no server is configured or no
+ * TCP/IP stack is installed.
  *
- * Build with Retro68 (see README.md).
+ * Build with Retro68 (68k or PowerPC) via CMakeLists.txt, or with MPW /
+ * CodeWarrior using the matching landisc.r resource file.
+ *
+ * MIT License - CraZyP Productions
  */
 
 #include <MacTypes.h>
@@ -16,6 +20,7 @@
 #include <TextEdit.h>
 #include <Dialogs.h>
 #include <Controls.h>
+#include <ControlDefinitions.h>
 #include <Events.h>
 #include <Lists.h>
 #include <Files.h>
@@ -32,41 +37,51 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "net_transport.h"
+#include "http_client.h"
+
 #define MAX_SLOTS    16
 #define MAX_IMAGES   512
 #define MAX_VOLUMES  32
-#define FILE_BUF     32768L
+#define FILE_BUF     65536L
 #define CMD_TIMEOUT  (15 * 60)   /* ticks */
 
 enum {
-    kMenuApple = 128, kMenuFile, kMenuControl, kMenuApps,
-    kWindMain = 128,
-    kAlrtAbout = 128, kAlrtMessage,
-    kDlogExtensions = 128, kDlogLauncher, kDlogVolumes
+    kMenuApple = 128, kMenuFile = 129, kMenuControl = 130, kMenuApps = 131,
+    kWinMain = 128,
+    kAlrtAbout = 128, kAlrtMessage = 129,
+    kDlogExtensions = 128, kDlogLauncher = 129, kDlogVolume = 130, kDlogServer = 131
 };
 
 enum { kAppleAbout = 1 };
-enum { kFileChoose = 1, kFileQuit = 3 };
+enum { kFileServer = 1, kFileChoose = 2, kFileQuit = 4 };
 enum { kCtlLoad = 1, kCtlNext, kCtlEject, kCtlRefresh = 5, kCtlExtensions = 6 };
-enum { kAppsLauncher = 1 };
+enum { kAppsLauncher = 1, kAppsDetect = 2 };
 
-enum { kBtnLoad = 0, kBtnNext, kBtnEject, kBtnRefresh, kBtnLauncher, kBtnExtensions, kBtnChoose, kBtnCount };
+enum { kBtnLoad = 0, kBtnNext, kBtnEject, kBtnRefresh, kBtnLauncher, kBtnExtensions, kBtnServer, kBtnCount };
 
-enum { kExtOK = 1, kExtText = 2 };
+enum { kExtOK = 1, kExtText = 2, kExtDownload = 3 };
 enum { kLaunchRun = 1, kLaunchCancel = 2, kLaunchText = 3, kLaunchOnly = 4 };
 enum { kVolOK = 1, kVolCancel = 2, kVolList = 3, kVolText = 4, kVolAll = 5 };
+enum {
+    kSrvSave = 1, kSrvCancel = 2,
+    kSrvHostLbl = 3, kSrvHost = 4,
+    kSrvPortLbl = 5, kSrvPort = 6,
+    kSrvPassLbl = 7, kSrvPass = 8,
+    kSrvShareOnly = 9, kSrvInfo = 10
+};
 
 typedef struct {
-    short number;
-    char  name[16];
-    char  label[20];
-    char  image[128];
+    char name[32];
+    char state[16];
+    char image[128];
+    char label[64];
 } SlotInfo;
 
 typedef struct {
     short index;
     char  path[128];
-    char  label[40];
+    char  label[64];
 } LibItem;
 
 static WindowPtr     gWin = NULL;
@@ -76,7 +91,10 @@ static Boolean       gDone = false;
 static Boolean       gHasShare = false;
 static short         gVRef = 0;
 static Str255        gVolName;
-static char          gMessage[256] = "Looking for the _LANDISC share...";
+static char          gMessage[256] = "Starting LanDisc Classic...";
+
+static ServerPrefs   gPrefs;
+static Boolean       gUsingHTTP = false;
 
 static SlotInfo      gSlots[MAX_SLOTS];
 static short         gSlotCount = 0;
@@ -85,25 +103,25 @@ static short         gLibCount = 0;
 static char         *gFileBuf = NULL;
 
 /* ------------------------------------------------------------------ */
-/* Small string helpers (C strings; Pascal strings only at the API)    */
+/* String helpers                                                      */
 /* ------------------------------------------------------------------ */
 
 static void p2c(ConstStr255Param p, char *out, short outsz) {
     short n = p[0];
-    if (n > outsz - 1) n = outsz - 1;
+    if (n >= outsz) n = outsz - 1;
     memcpy(out, p + 1, n);
     out[n] = '\0';
 }
 
 static void c2p(const char *c, Str255 p) {
-    short n = (short)strlen(c);
+    size_t n = strlen(c);
     if (n > 255) n = 255;
     p[0] = (unsigned char)n;
     memcpy(p + 1, c, n);
 }
 
 static char lower(char c) {
-    return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
+    return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
 }
 
 static Boolean ci_equal(const char *a, const char *b) {
@@ -111,7 +129,7 @@ static Boolean ci_equal(const char *a, const char *b) {
         if (lower(*a) != lower(*b)) return false;
         a++; b++;
     }
-    return *a == *b;
+    return *a == '\0' && *b == '\0';
 }
 
 static Boolean ci_prefix(const char *s, const char *prefix) {
@@ -122,133 +140,123 @@ static Boolean ci_prefix(const char *s, const char *prefix) {
     return true;
 }
 
-static Boolean ci_contains(const char *hay, const char *needle) {
-    for (; *hay; hay++) {
-        if (ci_prefix(hay, needle)) return true;
-    }
-    return false;
-}
-
 static void copy_str(char *dst, short dstsz, const char *src) {
     strncpy(dst, src, dstsz - 1);
     dst[dstsz - 1] = '\0';
 }
 
 static void trim_right(char *s) {
-    int n = (int)strlen(s);
+    size_t n = strlen(s);
     while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' || s[n - 1] == '\r' || s[n - 1] == '\n')) s[--n] = '\0';
 }
 
 typedef void (*LineFn)(char *line, void *ctx);
 
-/* Calls fn for every line. Handles CR (Classic Mac), LF and CRLF. */
 static void for_each_line(char *text, LineFn fn, void *ctx) {
     char *p = text;
     while (*p) {
-        char *start = p;
-        while (*p && *p != '\r' && *p != '\n') p++;
-        if (*p) {
-            char sep = *p;
-            *p++ = '\0';
-            if (sep == '\r' && *p == '\n') p++;
+        char *end = p;
+        while (*end && *end != '\r' && *end != '\n') end++;
+        if (*end) {
+            *end++ = '\0';
+            while (*end == '\r' || *end == '\n') end++;
         }
-        fn(start, ctx);
+        fn(p, ctx);
+        p = end;
     }
 }
 
 static void set_message(const char *m) {
+    Rect r;
     copy_str(gMessage, sizeof(gMessage), m);
-    if (gWin) {
-        Rect r = { 250, 8, 268, 560 };
-        InvalRect(&r);
-    }
+    if (!gWin) return;
+    SetPort(gWin);
+    SetRect(&r, 0, 250, 568, 276);
+    InvalRect(&r);
+}
+
+static Boolean use_http(void) {
+    return (gPrefs.mode == kNetModeAuto &&
+            gPrefs.host[0] != '\0' &&
+            net_active_stack() != kNetStackNone);
 }
 
 /* ------------------------------------------------------------------ */
-/* File Manager access to the _LANDISC share                           */
+/* _LANDISC share I/O (File Manager fallback)                          */
 /* ------------------------------------------------------------------ */
 
 static Boolean file_exists(short vref, long dirID, const char *name) {
     CInfoPBRec pb;
-    Str255 n;
-    c2p(name, n);
+    Str255 p;
+    c2p(name, p);
     memset(&pb, 0, sizeof(pb));
-    pb.hFileInfo.ioNamePtr = n;
+    pb.hFileInfo.ioNamePtr = p;
     pb.hFileInfo.ioVRefNum = vref;
     pb.hFileInfo.ioDirID = dirID;
-    pb.hFileInfo.ioFDirIndex = 0;
     return PBGetCatInfoSync(&pb) == noErr;
 }
 
 static Boolean is_control_volume(short vref) {
-    return file_exists(vref, fsRtDirID, "STATUS.TXT") && file_exists(vref, fsRtDirID, "COMMAND.TXT");
+    return file_exists(vref, fsRtDirID, "STATUS.TXT") &&
+           file_exists(vref, fsRtDirID, "COMMAND.TXT");
 }
 
-/* Reads a whole file from the share root into gFileBuf (NUL terminated). */
 static Boolean read_share_file(const char *name, char **out) {
-    Str255 pname;
+    Str255 p;
     short ref = 0;
-    long count, eof = 0;
+    long count = FILE_BUF - 1;
     OSErr err;
-
-    *out = NULL;
-    if (!gHasShare || gFileBuf == NULL) return false;
-    c2p(name, pname);
-    err = FSOpen(pname, gVRef, &ref);
+    if (!gHasShare || !gFileBuf) return false;
+    c2p(name, p);
+    err = HOpen(gVRef, fsRtDirID, p, fsRdPerm, &ref);
     if (err != noErr) return false;
-    GetEOF(ref, &eof);
-    count = eof;
-    if (count > FILE_BUF - 1) count = FILE_BUF - 1;
-    SetFPos(ref, fsFromStart, 0);
     err = FSRead(ref, &count, gFileBuf);
     FSClose(ref);
     if (err != noErr && err != eofErr) return false;
+    if (count < 0) count = 0;
     gFileBuf[count] = '\0';
     *out = gFileBuf;
     return true;
 }
 
-/* Overwrites COMMAND.TXT in the share root. */
 static OSErr write_command(const char *text) {
-    Str255 pname;
+    Str255 p;
     short ref = 0;
-    long count;
+    long count = (long)strlen(text);
     OSErr err;
-
-    c2p("COMMAND.TXT", pname);
-    err = FSOpen(pname, gVRef, &ref);
-    if (err != noErr) return err;
-    err = SetEOF(ref, 0);
-    if (err == noErr) err = SetFPos(ref, fsFromStart, 0);
-    if (err == noErr) {
-        count = (long)strlen(text);
-        err = FSWrite(ref, &count, (Ptr)text);
+    c2p("COMMAND.TXT", p);
+    err = HOpen(gVRef, fsRtDirID, p, fsWrPerm, &ref);
+    if (err == fnfErr) {
+        err = HCreate(gVRef, fsRtDirID, p, 'LnDs', 'TEXT');
+        if (err == noErr) err = HOpen(gVRef, fsRtDirID, p, fsWrPerm, &ref);
     }
+    if (err != noErr) return err;
+    SetEOF(ref, 0);
+    err = FSWrite(ref, &count, text);
     FSClose(ref);
-    FlushVol(NULL, gVRef);
     return err;
 }
 
 typedef struct {
-    short  vref[MAX_VOLUMES];
-    Str255 name[MAX_VOLUMES];
+    short  vrefs[MAX_VOLUMES];
+    Str255 names[MAX_VOLUMES];
     short  count;
 } VolumeList;
 
 static void list_volumes(VolumeList *vl, Boolean onlyControl) {
-    HParamBlockRec pb;
-    short index;
+    short idx;
     vl->count = 0;
-    for (index = 1; vl->count < MAX_VOLUMES; index++) {
-        Str255 nm;
-        nm[0] = 0;
+    for (idx = 1; vl->count < MAX_VOLUMES; idx++) {
+        HParamBlockRec pb;
+        Str255 name;
+        name[0] = 0;
         memset(&pb, 0, sizeof(pb));
-        pb.volumeParam.ioNamePtr = nm;
-        pb.volumeParam.ioVolIndex = index;
+        pb.volumeParam.ioNamePtr = name;
+        pb.volumeParam.ioVolIndex = idx;
         if (PBHGetVInfoSync(&pb) != noErr) break;
         if (onlyControl && !is_control_volume(pb.volumeParam.ioVRefNum)) continue;
-        vl->vref[vl->count] = pb.volumeParam.ioVRefNum;
-        memcpy(vl->name[vl->count], nm, nm[0] + 1);
+        vl->vrefs[vl->count] = pb.volumeParam.ioVRefNum;
+        memcpy(vl->names[vl->count], name, name[0] + 1);
         vl->count++;
     }
 }
@@ -262,102 +270,133 @@ static void set_share(short vref, ConstStr255Param name) {
 static Boolean find_control_share(void) {
     VolumeList vl;
     short i;
-    char nm[64];
+    char name[64];
 
-    if (gHasShare) {
-        list_volumes(&vl, true);
-        for (i = 0; i < vl.count; i++) {
-            if (vl.vref[i] == gVRef) return true;
-        }
-        gHasShare = false;
-    }
-    list_volumes(&vl, true);
-    if (vl.count == 0) return false;
+    if (gHasShare && is_control_volume(gVRef)) return true;
+    gHasShare = false;
+    list_volumes(&vl, false);
     for (i = 0; i < vl.count; i++) {
-        p2c(vl.name[i], nm, sizeof(nm));
-        if (nm[0] == '_' && ci_contains(nm, "landisc")) {
-            set_share(vl.vref[i], vl.name[i]);
+        p2c(vl.names[i], name, sizeof(name));
+        if (ci_equal(name, "_LANDISC") && is_control_volume(vl.vrefs[i])) {
+            set_share(vl.vrefs[i], vl.names[i]);
             return true;
         }
     }
-    set_share(vl.vref[0], vl.name[0]);
-    return true;
+    for (i = 0; i < vl.count; i++) {
+        if (is_control_volume(vl.vrefs[i])) {
+            set_share(vl.vrefs[i], vl.names[i]);
+            return true;
+        }
+    }
+    return false;
 }
 
 /* ------------------------------------------------------------------ */
-/* STATUS.TXT / LIBRARY.TXT parsing                                    */
+/* Parsing STATUS.TXT / LIBRARY.TXT and HTTP JSON                      */
 /* ------------------------------------------------------------------ */
 
 static void parse_slot_line(char *line, void *ctx) {
     char *p = line;
-    short num = 0, i;
+    char *tok[4];
+    short nt = 0;
     SlotInfo *s;
     (void)ctx;
-    if (gSlotCount >= MAX_SLOTS) return;
-    if (*p < '0' || *p > '9') return;
-    while (*p >= '0' && *p <= '9') num = (short)(num * 10 + (*p++ - '0'));
-    while (*p == ' ') p++;
-    if (*p == '\0') return;
-    s = &gSlots[gSlotCount];
+
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '\0' || *p == '#') return;
+    while (*p && nt < 4) {
+        tok[nt++] = p;
+        while (*p && *p != '\t') p++;
+        if (*p == '\t') *p++ = '\0';
+    }
+    if (nt < 2 || ci_equal(tok[0], "SLOT") || gSlotCount >= MAX_SLOTS) return;
+    s = &gSlots[gSlotCount++];
     memset(s, 0, sizeof(*s));
-    s->number = num;
-    i = 0;
-    while (*p && *p != ' ' && i < 15) s->name[i++] = *p++;
-    s->name[i] = '\0';
-    while (*p == ' ') p++;
-    i = 0;
-    /* The disc label column is 16 wide; two or more spaces end it. */
-    while (*p && !(p[0] == ' ' && p[1] == ' ') && i < 19) s->label[i++] = *p++;
-    s->label[i] = '\0';
-    trim_right(s->label);
-    while (*p == ' ') p++;
-    copy_str(s->image, sizeof(s->image), p);
-    trim_right(s->image);
-    if (s->name[0]) gSlotCount++;
+    copy_str(s->name, sizeof(s->name), tok[0]);
+    copy_str(s->state, sizeof(s->state), tok[1]);
+    if (nt >= 3) copy_str(s->image, sizeof(s->image), tok[2]);
+    if (nt >= 4) copy_str(s->label, sizeof(s->label), tok[3]);
+    trim_right(s->name); trim_right(s->state);
+    trim_right(s->image); trim_right(s->label);
 }
 
 static void parse_lib_line(char *line, void *ctx) {
     char *p = line;
-    short idx = 0, i;
+    char *tok[3];
+    short nt = 0;
     LibItem *it;
     (void)ctx;
-    if (gLibCount >= MAX_IMAGES) return;
-    while (*p == ' ') p++;
-    if (*p < '0' || *p > '9') return;
-    while (*p >= '0' && *p <= '9') idx = (short)(idx * 10 + (*p++ - '0'));
-    while (*p == ' ') p++;
-    if (*p == '\0') return;
-    it = &gLib[gLibCount];
+
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '\0' || *p == '#') return;
+    while (*p && nt < 3) {
+        tok[nt++] = p;
+        while (*p && *p != '\t') p++;
+        if (*p == '\t') *p++ = '\0';
+    }
+    if (nt < 2 || gLibCount >= MAX_IMAGES) return;
+    it = &gLib[gLibCount++];
     memset(it, 0, sizeof(*it));
-    it->index = idx;
-    i = 0;
-    while (*p && *p != ' ' && i < 127) it->path[i++] = *p++;
-    it->path[i] = '\0';
-    while (*p == ' ') p++;
-    copy_str(it->label, sizeof(it->label), p);
-    trim_right(it->label);
-    gLibCount++;
+    it->index = (short)atoi(tok[0]);
+    copy_str(it->path, sizeof(it->path), tok[1]);
+    if (nt >= 3) copy_str(it->label, sizeof(it->label), tok[2]);
+    trim_right(it->path); trim_right(it->label);
+}
+
+static void parse_slots_json(const char *json, long len) {
+    const char *p = json;
+    const char *end = json + len;
+    const char *os, *oe;
+
+    gSlotCount = 0;
+    while (gSlotCount < MAX_SLOTS && (p = json_next_object(p, end, &os, &oe)) != NULL) {
+        SlotInfo *s = &gSlots[gSlotCount];
+        memset(s, 0, sizeof(*s));
+        if (!json_get_string(os, oe, "name", s->name, sizeof(s->name))) continue;
+        json_get_string(os, oe, "state", s->state, sizeof(s->state));
+        json_get_string(os, oe, "image", s->image, sizeof(s->image));
+        json_get_string(os, oe, "label", s->label, sizeof(s->label));
+        gSlotCount++;
+    }
+}
+
+static void parse_library_json(const char *json, long len) {
+    const char *p = json;
+    const char *end = json + len;
+    const char *os, *oe;
+
+    gLibCount = 0;
+    while (gLibCount < MAX_IMAGES && (p = json_next_object(p, end, &os, &oe)) != NULL) {
+        LibItem *it = &gLib[gLibCount];
+        long idx = 0;
+        memset(it, 0, sizeof(*it));
+        if (!json_get_string(os, oe, "path", it->path, sizeof(it->path))) continue;
+        if (json_get_int(os, oe, "index", &idx)) it->index = (short)idx;
+        else it->index = (short)(gLibCount + 1);
+        json_get_string(os, oe, "label", it->label, sizeof(it->label));
+        gLibCount++;
+    }
 }
 
 static Boolean slot_is_empty(const SlotInfo *s) {
-    return s->image[0] == '\0' || strcmp(s->image, "-") == 0;
+    return ci_equal(s->state, "empty") || s->image[0] == '\0' || strcmp(s->image, "-") == 0;
 }
 
 /* ------------------------------------------------------------------ */
-/* Lists                                                               */
+/* Lists and refresh                                                   */
 /* ------------------------------------------------------------------ */
 
 static void fill_list(ListHandle list, short count, Boolean slots) {
     short i;
     Point cell;
-    char line[220];
+    char line[320];
     if (!list) return;
     LDelRow(0, 0, list);
     for (i = 0; i < count; i++) {
         if (slots) {
             SlotInfo *s = &gSlots[i];
             snprintf(line, sizeof(line), "%s:  %s%s%s", s->name,
-                     slot_is_empty(s) ? "(empty)" : s->label,
+                     slot_is_empty(s) ? "(empty)" : (s->label[0] ? s->label : s->image),
                      slot_is_empty(s) ? "" : "  -  ",
                      slot_is_empty(s) ? "" : s->image);
         } else {
@@ -383,18 +422,94 @@ static short selected_row(ListHandle list) {
     return -1;
 }
 
+static void select_row(ListHandle list, short row) {
+    Point cell;
+    short i;
+    if (!list || row < 0) return;
+    for (i = 0; i < gLibCount; i++) {
+        SetPt(&cell, 0, i);
+        LSetSelect(i == row, cell, list);
+    }
+    LAutoScroll(list);
+}
+
+static Boolean refresh_via_http(char *errbuf, short errsz) {
+    int status = 0;
+    long rlen = 0;
+    CursHandle watch = GetCursor(watchCursor);
+
+    if (watch) SetCursor(*watch);
+    if (!http_request(&gPrefs, "GET", "/api/v1/slots", NULL, NULL, 0,
+                      &status, gFileBuf, FILE_BUF, &rlen, errbuf, errsz)) {
+        InitCursor();
+        return false;
+    }
+    if (status < 200 || status >= 300) {
+        InitCursor();
+        snprintf(errbuf, (size_t)errsz, "HTTP %d from /api/v1/slots", status);
+        return false;
+    }
+    parse_slots_json(gFileBuf, rlen);
+
+    if (!http_request(&gPrefs, "GET", "/api/v1/library", NULL, NULL, 0,
+                      &status, gFileBuf, FILE_BUF, &rlen, errbuf, errsz)) {
+        InitCursor();
+        return false;
+    }
+    if (status < 200 || status >= 300) {
+        InitCursor();
+        snprintf(errbuf, (size_t)errsz, "HTTP %d from /api/v1/library", status);
+        return false;
+    }
+    parse_library_json(gFileBuf, rlen);
+    InitCursor();
+    return true;
+}
+
 static void refresh_all(void) {
     char *buf;
     char vol[64];
+    char errbuf[160];
 
-    if (!find_control_share()) {
+    gUsingHTTP = false;
+    if (use_http()) {
+        if (refresh_via_http(errbuf, sizeof(errbuf))) {
+            gUsingHTTP = true;
+            fill_list(gSlotList, gSlotCount, true);
+            fill_list(gLibList, gLibCount, false);
+            snprintf(gMessage, sizeof(gMessage), "HTTP (%s) -> %s:%u: %d slots, %d images.",
+                     net_stack_name(net_active_stack()), gPrefs.host,
+                     (unsigned)(gPrefs.port ? gPrefs.port : 8080),
+                     (int)gSlotCount, (int)gLibCount);
+            set_message(gMessage);
+            return;
+        }
+        /* HTTP failed; fall back to _LANDISC share if mounted. */
+        if (!find_control_share()) {
+            gSlotCount = 0;
+            gLibCount = 0;
+            fill_list(gSlotList, 0, true);
+            fill_list(gLibList, 0, false);
+            snprintf(gMessage, sizeof(gMessage), "HTTP failed (%s); _LANDISC share not mounted.", errbuf);
+            set_message(gMessage);
+            return;
+        }
+    } else if (!find_control_share()) {
         gSlotCount = 0;
         gLibCount = 0;
         fill_list(gSlotList, 0, true);
         fill_list(gLibList, 0, false);
-        set_message("The _LANDISC share is not mounted. Mount it with the Chooser (AppleShare), then click Refresh.");
+        if (net_active_stack() != kNetStackNone) {
+            snprintf(gMessage, sizeof(gMessage),
+                     "Click Server... for HTTP (%s) or mount the _LANDISC share.",
+                     net_stack_name(net_active_stack()));
+            set_message(gMessage);
+        } else {
+            set_message("The _LANDISC share is not mounted. Mount it with the Chooser, then click Refresh.");
+        }
         return;
     }
+
     gSlotCount = 0;
     if (read_share_file("STATUS.TXT", &buf)) for_each_line(buf, parse_slot_line, NULL);
     gLibCount = 0;
@@ -402,12 +517,13 @@ static void refresh_all(void) {
     fill_list(gSlotList, gSlotCount, true);
     fill_list(gLibList, gLibCount, false);
     p2c(gVolName, vol, sizeof(vol));
-    snprintf(gMessage, sizeof(gMessage), "Connected to %s: %d slots, %d library images.", vol, (int)gSlotCount, (int)gLibCount);
+    snprintf(gMessage, sizeof(gMessage), "_LANDISC (%s): %d slots, %d library images.",
+             vol, (int)gSlotCount, (int)gLibCount);
     set_message(gMessage);
 }
 
 /* ------------------------------------------------------------------ */
-/* Commands                                                            */
+/* Commands (HTTP API + _LANDISC fallback)                             */
 /* ------------------------------------------------------------------ */
 
 typedef struct { Boolean cleared; } ClearCtx;
@@ -427,7 +543,7 @@ static void result_line(char *line, void *ctx) {
 }
 
 /* Writes a command to COMMAND.TXT and waits for the server to clear it. */
-static Boolean send_command(const char *cmd, char *res, short ressz) {
+static Boolean send_share_command(const char *cmd, char *res, short ressz) {
     char text[220];
     char *buf;
     unsigned long start;
@@ -459,157 +575,201 @@ static Boolean send_command(const char *cmd, char *res, short ressz) {
                     for_each_line(buf, result_line, &rc);
                 }
                 InitCursor();
-                if (!res[0]) copy_str(res, ressz, "OK command completed.");
-                return strncmp(res, "ERR ", 4) != 0;
+                if (!res[0]) copy_str(res, ressz, "OK done");
+                return strncmp(res, "OK ", 3) == 0;
             }
         }
         {
-            unsigned long until = TickCount() + 15;
-            while (TickCount() < until) { }
+            unsigned long t;
+            Delay(15, &t);
         }
     }
     InitCursor();
-    copy_str(res, ressz, "Sent. Timed out waiting for the server; click Refresh.");
-    return true;
+    copy_str(res, ressz, "ERR timed out waiting for LanDisc.");
+    return false;
 }
 
-static void run_command(const char *cmd) {
-    char res[256];
-    send_command(cmd, res, sizeof(res));
+static Boolean http_load_slot(const char *slot, const char *image, char *res, short ressz) {
+    char path[96];
+    char esc[256];
+    char body[300];
+    char errbuf[160];
+    int status = 0;
+    long rlen = 0;
+    CursHandle watch = GetCursor(watchCursor);
+
+    json_escape(image, esc, sizeof(esc));
+    snprintf(path, sizeof(path), "/api/v1/slots/%s/load", slot);
+    snprintf(body, sizeof(body), "{\"image\":\"%s\"}", esc);
+    if (watch) SetCursor(*watch);
+    if (!http_request(&gPrefs, "POST", path, "application/json", body, (long)strlen(body),
+                      &status, gFileBuf, FILE_BUF, &rlen, errbuf, sizeof(errbuf))) {
+        InitCursor();
+        snprintf(res, (size_t)ressz, "ERR %s", errbuf);
+        return false;
+    }
+    InitCursor();
+    if (status >= 200 && status < 300) {
+        snprintf(res, (size_t)ressz, "OK loaded %s into %s", image, slot);
+        return true;
+    }
+    snprintf(res, (size_t)ressz, "ERR HTTP %d loading %s", status, slot);
+    return false;
+}
+
+static Boolean http_eject_slot(const char *slot, char *res, short ressz) {
+    char path[96];
+    char errbuf[160];
+    int status = 0;
+    long rlen = 0;
+    CursHandle watch = GetCursor(watchCursor);
+
+    snprintf(path, sizeof(path), "/api/v1/slots/%s/eject", slot);
+    if (watch) SetCursor(*watch);
+    if (!http_request(&gPrefs, "POST", path, NULL, NULL, 0,
+                      &status, gFileBuf, FILE_BUF, &rlen, errbuf, sizeof(errbuf))) {
+        InitCursor();
+        snprintf(res, (size_t)ressz, "ERR %s", errbuf);
+        return false;
+    }
+    InitCursor();
+    if (status >= 200 && status < 300) {
+        snprintf(res, (size_t)ressz, "OK ejected %s", slot);
+        return true;
+    }
+    snprintf(res, (size_t)ressz, "ERR HTTP %d ejecting %s", status, slot);
+    return false;
+}
+
+static void do_load(void) {
+    short sr = selected_row(gSlotList), lr = selected_row(gLibList);
+    char cmd[220], res[200];
+    if (sr < 0 || sr >= gSlotCount) { set_message("Select a slot first."); return; }
+    if (lr < 0 || lr >= gLibCount) { set_message("Select a library image first."); return; }
+    if (gUsingHTTP) {
+        http_load_slot(gSlots[sr].name, gLib[lr].path, res, sizeof(res));
+    } else {
+        snprintf(cmd, sizeof(cmd), "LOAD %s %s", gSlots[sr].name, gLib[lr].path);
+        send_share_command(cmd, res, sizeof(res));
+    }
     refresh_all();
     set_message(res);
 }
 
-static void do_load(void) {
-    short si = selected_row(gSlotList);
-    short li = selected_row(gLibList);
-    char cmd[200];
-    if (si < 0 || si >= gSlotCount) { set_message("Select a slot first."); SysBeep(1); return; }
-    if (li < 0 || li >= gLibCount) { set_message("Select a library image first."); SysBeep(1); return; }
-    snprintf(cmd, sizeof(cmd), "LOAD %s #%d", gSlots[si].name, (int)gLib[li].index);
-    run_command(cmd);
-}
-
 static void do_eject(void) {
-    short si = selected_row(gSlotList);
-    char cmd[64];
-    if (si < 0 || si >= gSlotCount) { set_message("Select a slot first."); SysBeep(1); return; }
-    snprintf(cmd, sizeof(cmd), "EJECT %s", gSlots[si].name);
-    run_command(cmd);
+    short sr = selected_row(gSlotList);
+    char cmd[80], res[200];
+    if (sr < 0 || sr >= gSlotCount) { set_message("Select a slot first."); return; }
+    if (gUsingHTTP) {
+        http_eject_slot(gSlots[sr].name, res, sizeof(res));
+    } else {
+        snprintf(cmd, sizeof(cmd), "EJECT %s", gSlots[sr].name);
+        send_share_command(cmd, res, sizeof(res));
+    }
+    refresh_all();
+    set_message(res);
 }
 
 /* ------------------------------------------------------------------ */
-/* Multi-disc sets (Next Disc)                                         */
+/* Multi-disc Next Disc matching                                       */
 /* ------------------------------------------------------------------ */
 
 static const char *base_name(const char *path) {
-    const char *b = path, *p;
-    for (p = path; *p; p++) if (*p == '/' || *p == ':') b = p + 1;
-    return b;
+    const char *s = strrchr(path, '/');
+    const char *b = strrchr(path, '\\');
+    if (b && (!s || b > s)) s = b;
+    return s ? s + 1 : path;
 }
 
 static Boolean is_sep(char c) {
-    return c == ' ' || c == '_' || c == '-' || c == '.';
+    return c == ' ' || c == '_' || c == '-' || c == '.' || c == '(' || c == '[';
 }
 
-/* Splits "Game (Disc 2).iso" into a set base and disc number. */
 static Boolean parse_disc_set(const char *path, char *base, short basesz, short *num) {
-    char stem[128];
-    const char *b = base_name(path);
-    short n = 0, end, i, digits, numStart, marker;
-    static const char *words[] = { "disc", "disk", "dvd", "cd", "d", NULL };
+    const char *fn = base_name(path);
+    const char *dot = strrchr(fn, '.');
+    size_t len = dot ? (size_t)(dot - fn) : strlen(fn);
+    char work[128];
+    const char *words[3] = { "disc", "disk", "cd" };
+    short wi;
+    size_t pos;
 
-    while (b[n] && n < 127) { stem[n] = b[n]; n++; }
-    stem[n] = '\0';
-    for (i = (short)(n - 1); i > 0; i--) {
-        if (stem[i] == '.') { stem[i] = '\0'; n = i; break; }
-    }
+    if (len >= sizeof(work)) len = sizeof(work) - 1;
+    memcpy(work, fn, len);
+    work[len] = '\0';
 
-    end = n;
-    while (end > 0 && (stem[end - 1] == ' ' || stem[end - 1] == ')' || stem[end - 1] == ']')) end--;
-    /* optional "of N" or "/N" suffix */
-    {
-        short e = end, d = 0, k;
-        while (d < e && stem[e - 1 - d] >= '0' && stem[e - 1 - d] <= '9') d++;
-        if (d > 0 && d <= 2) {
-            k = (short)(e - d);
-            while (k > 0 && is_sep(stem[k - 1])) k--;
-            if (k >= 2 && lower(stem[k - 1]) == 'f' && lower(stem[k - 2]) == 'o') {
-                end = (short)(k - 2);
-                while (end > 0 && is_sep(stem[end - 1])) end--;
-            } else if (k > 0 && stem[k - 1] == '/') {
-                end = (short)(k - 1);
+    for (pos = len; pos > 0; pos--) {
+        for (wi = 0; wi < 3; wi++) {
+            size_t wl = strlen(words[wi]);
+            const char *p, *q;
+            short n = 0;
+            if (pos < wl) continue;
+            p = work + pos - wl;
+            if (!ci_prefix(p, words[wi])) continue;
+            if (p > work && !is_sep(p[-1])) continue;
+            q = p + wl;
+            while (*q == ' ' || *q == '_' || *q == '-') q++;
+            if (*q < '0' || *q > '9') continue;
+            while (*q >= '0' && *q <= '9') { n = (short)(n * 10 + (*q - '0')); q++; }
+            if (ci_prefix(q, "of")) {
+                q += 2;
+                while (*q >= '0' && *q <= '9') q++;
+            }
+            while (*q == ')' || *q == ']' || *q == ' ') q++;
+            if (*q != '\0') continue;
+            {
+                const char *be = p;
+                size_t bl;
+                while (be > work && is_sep(be[-1])) be--;
+                bl = (size_t)(be - work);
+                if (bl >= (size_t)basesz) bl = (size_t)(basesz - 1);
+                memcpy(base, work, bl);
+                base[bl] = '\0';
+                *num = n;
+                return bl > 0 && n > 0;
             }
         }
-    }
-    digits = 0;
-    while (digits < end && stem[end - 1 - digits] >= '0' && stem[end - 1 - digits] <= '9') digits++;
-    if (digits == 0 || digits > 2) return false;
-    numStart = (short)(end - digits);
-    *num = 0;
-    for (i = numStart; i < end; i++) *num = (short)(*num * 10 + (stem[i] - '0'));
-    marker = numStart;
-    while (marker > 0 && is_sep(stem[marker - 1])) marker--;
-    for (i = 0; words[i]; i++) {
-        short wl = (short)strlen(words[i]);
-        short k, bl, dl, o, j;
-        if (marker < wl) continue;
-        for (k = 0; k < wl; k++) {
-            if (lower(stem[marker - wl + k]) != words[i][k]) break;
-        }
-        if (k != wl) continue;
-        /* "d" alone must be separated, otherwise "disc" words already matched earlier */
-        bl = (short)(marker - wl);
-        if (bl == 0) continue;
-        dl = (short)(b - path);
-        o = 0;
-        for (j = 0; j < dl && o < basesz - 1; j++) base[o++] = lower(path[j]);
-        for (j = 0; j < bl && o < basesz - 1; j++) base[o++] = lower(stem[j]);
-        while (o > 0 && (is_sep(base[o - 1]) || base[o - 1] == '(' || base[o - 1] == '[')) o--;
-        base[o] = '\0';
-        return o > 0;
     }
     return false;
 }
 
 static const LibItem *next_disc(const char *current) {
-    char curBase[200], b[200];
-    short curNum, n, i, members = 0;
-    const LibItem *best = NULL, *first = NULL;
-    short bestNum = 0, firstNum = 0;
-
-    if (!parse_disc_set(current, curBase, sizeof(curBase), &curNum)) return NULL;
+    char base[128], obase[128];
+    short cur = 0, onum = 0, i;
+    const LibItem *higher = NULL, *lowest = NULL;
+    short higherNum = 32767, lowestNum = 32767;
+    if (!parse_disc_set(current, base, sizeof(base), &cur)) return NULL;
     for (i = 0; i < gLibCount; i++) {
-        if (!parse_disc_set(gLib[i].path, b, sizeof(b), &n)) continue;
-        if (!ci_equal(b, curBase)) continue;
-        members++;
-        if (n > curNum && (best == NULL || n < bestNum)) { best = &gLib[i]; bestNum = n; }
-        if (first == NULL || n < firstNum) { first = &gLib[i]; firstNum = n; }
+        if (!parse_disc_set(gLib[i].path, obase, sizeof(obase), &onum)) continue;
+        if (!ci_equal(base, obase)) continue;
+        if (onum > cur && onum < higherNum) { higherNum = onum; higher = &gLib[i]; }
+        if (onum < lowestNum) { lowestNum = onum; lowest = &gLib[i]; }
     }
-    if (members < 2) return NULL;
-    return best ? best : first;
+    if (higher) return higher;
+    if (lowest && lowestNum != cur) return lowest;
+    return NULL;
 }
 
 static void do_next(void) {
-    short si = selected_row(gSlotList);
-    const LibItem *nx;
-    char cmd[64];
-    if (si < 0 || si >= gSlotCount) { set_message("Select a slot first."); SysBeep(1); return; }
-    if (slot_is_empty(&gSlots[si])) { set_message("That slot is empty."); SysBeep(1); return; }
-    nx = next_disc(gSlots[si].image);
-    if (!nx) {
-        char m[200];
-        snprintf(m, sizeof(m), "%s is not part of a multi-disc set.", base_name(gSlots[si].image));
-        set_message(m);
-        SysBeep(1);
-        return;
+    short sr = selected_row(gSlotList);
+    const LibItem *nxt;
+    char cmd[220], res[200];
+    if (sr < 0 || sr >= gSlotCount) { set_message("Select a slot first."); return; }
+    if (slot_is_empty(&gSlots[sr])) { set_message("The selected slot is empty."); return; }
+    nxt = next_disc(gSlots[sr].image);
+    if (!nxt) { set_message("No next disc found for this image."); return; }
+    if (gUsingHTTP) {
+        http_load_slot(gSlots[sr].name, nxt->path, res, sizeof(res));
+    } else {
+        snprintf(cmd, sizeof(cmd), "LOAD %s %s", gSlots[sr].name, nxt->path);
+        send_share_command(cmd, res, sizeof(res));
     }
-    snprintf(cmd, sizeof(cmd), "LOAD %s #%d", gSlots[si].name, (int)nx->index);
-    run_command(cmd);
+    refresh_all();
+    set_message(res);
 }
 
 /* ------------------------------------------------------------------ */
-/* Classic Mac Extensions Check                                        */
+/* Startup Classic Mac Extensions Check + HTTP Extension Download      */
 /* ------------------------------------------------------------------ */
 
 typedef struct {
@@ -631,6 +791,8 @@ static ExtensionInfo gExtensions[] = {
 
 static short   gExtFound = 0;
 static Boolean gExtFolderOK = false;
+
+static void show_message_alert(const char *msg);
 
 static void scan_extensions(void) {
     short vref, index, i;
@@ -655,7 +817,6 @@ static void scan_extensions(void) {
         p2c(nm, name, sizeof(name));
         for (i = 0; i < EXT_COUNT; i++) {
             size_t l = strlen(gExtensions[i].name);
-            /* Accept the exact name or a version suffix, e.g. "Joliet Volume Access 2.1b5". */
             if (!gExtensions[i].found && ci_prefix(name, gExtensions[i].name) &&
                 (name[l] == '\0' || name[l] == ' ')) {
                 gExtensions[i].found = true;
@@ -681,12 +842,10 @@ static void build_extensions_report(char *text, size_t sz) {
     if (gExtFound < EXT_COUNT && len < sz) {
         snprintf(text + len, sz - len,
             "\rTo install a missing extension:\r"
-            "1. Open the LanDisc server's clients folder, <server>/clients/, over AFP or SMB, "
-            "or download it from http://<server>:8080/clients/.\r"
-            "2. Copy the extension into System Folder:Extensions:.\r"
+            "1. Click Download Missing... (when connected over HTTP), or copy it from <server>/clients/.\r"
+            "2. Drop the extension into System Folder:Extensions:.\r"
             "3. Restart this Mac.\r"
-            "If you only open LanDisc slot shares in the Finder, the server already unpacks each disc, "
-            "so these extensions only matter when this Mac reads a real or virtual CD/DVD.");
+            "If you only open LanDisc slot shares in the Finder, the server already unpacks each disc.");
     }
 }
 
@@ -699,6 +858,57 @@ static void draw_report(const char *text, const Rect *box) {
     TextSize(9);
     TETextBox(*th, len, box, teFlushDefault);
     DisposeHandle(th);
+}
+
+static void download_missing_extensions(void) {
+    short i, ok_count = 0, miss_count = 0;
+    char msg[240];
+
+    if (!use_http()) {
+        show_message_alert("Configure a LanDisc HTTP server in File -> Server... first, or copy extensions from <server>/clients/.");
+        return;
+    }
+
+    for (i = 0; i < EXT_COUNT; i++) {
+        StandardFileReply reply;
+        Str255 prompt, defName;
+        char enc[128], path[160], errbuf[160];
+        int status = 0;
+        long bytes = 0;
+        CursHandle watch;
+
+        if (gExtensions[i].found) continue;
+        miss_count++;
+
+        c2p("Save missing extension:", prompt);
+        c2p(gExtensions[i].name, defName);
+        StandardPutFile(prompt, defName, &reply);
+        if (!reply.sfGood) continue;
+
+        http_url_encode(gExtensions[i].name, enc, sizeof(enc));
+        snprintf(path, sizeof(path), "/clients/%s", enc);
+
+        watch = GetCursor(watchCursor);
+        if (watch) SetCursor(*watch);
+        if (http_download_to_file(&gPrefs, path, reply.sfFile.vRefNum, reply.sfFile.parID,
+                                  reply.sfFile.name, &status, &bytes, errbuf, sizeof(errbuf))) {
+            InitCursor();
+            ok_count++;
+        } else {
+            InitCursor();
+            snprintf(msg, sizeof(msg), "Could not download %s: %s", gExtensions[i].name, errbuf);
+            show_message_alert(msg);
+        }
+    }
+
+    if (miss_count == 0) {
+        show_message_alert("All 7 optical extensions are already installed.");
+    } else if (ok_count > 0) {
+        snprintf(msg, sizeof(msg),
+                 "Downloaded %d extension(s). Drag them into System Folder:Extensions: and restart this Mac.",
+                 (int)ok_count);
+        show_message_alert(msg);
+    }
 }
 
 static void show_extensions_dialog(void) {
@@ -717,174 +927,416 @@ static void show_extensions_dialog(void) {
     do {
         draw_report(text, &box);
         ModalDialog(NULL, &item);
+        if (item == kExtDownload) {
+            download_missing_extensions();
+            build_extensions_report(text, sizeof(text));
+            SetPort(dlg);
+            EraseRect(&box);
+        }
     } while (item != kExtOK);
     DisposeDialog(dlg);
-    SetPort(gWin);
-    InvalRect(&gWin->portRect);
+    if (gWin) SetPort(gWin);
 }
 
 /* ------------------------------------------------------------------ */
-/* Volume chooser                                                      */
+/* Server Settings dialog (OT / MacTCP / _LANDISC fallback)            */
+/* ------------------------------------------------------------------ */
+
+static void set_dialog_text(DialogPtr dlg, short item, const char *s) {
+    short kind;
+    Handle h;
+    Rect box;
+    Str255 p;
+    GetDialogItem(dlg, item, &kind, &h, &box);
+    c2p(s, p);
+    SetDialogItemText(h, p);
+}
+
+static void get_dialog_text(DialogPtr dlg, short item, char *out, short outsz) {
+    short kind;
+    Handle h;
+    Rect box;
+    Str255 p;
+    GetDialogItem(dlg, item, &kind, &h, &box);
+    GetDialogItemText(h, p);
+    p2c(p, out, outsz);
+    trim_right(out);
+}
+
+static void show_server_dialog(void) {
+    DialogPtr dlg;
+    short item, kind;
+    Handle h;
+    Rect box;
+    char portStr[16], infoStr[160];
+    Str255 infoP;
+    Boolean shareOnly = (gPrefs.mode == kNetModeShareOnly);
+
+    snprintf(infoStr, sizeof(infoStr), "Detected TCP/IP stack: %s. Leave Host blank for _LANDISC share only.",
+             net_stack_name(net_active_stack()));
+    c2p(infoStr, infoP);
+    ParamText(infoP, NULL, NULL, NULL);
+
+    dlg = GetNewDialog(kDlogServer, NULL, (WindowPtr)-1L);
+    if (!dlg) return;
+
+    set_dialog_text(dlg, kSrvHost, gPrefs.host);
+    snprintf(portStr, sizeof(portStr), "%u", (unsigned)(gPrefs.port ? gPrefs.port : 8080));
+    set_dialog_text(dlg, kSrvPort, portStr);
+    set_dialog_text(dlg, kSrvPass, gPrefs.pass);
+
+    GetDialogItem(dlg, kSrvShareOnly, &kind, &h, &box);
+    SetControlValue((ControlHandle)h, shareOnly ? 1 : 0);
+
+    SetPort(dlg);
+    ShowWindow(dlg);
+    SelectDialogItemText(dlg, kSrvHost, 0, 32767);
+
+    for (;;) {
+        ModalDialog(NULL, &item);
+        if (item == kSrvShareOnly) {
+            shareOnly = !shareOnly;
+            GetDialogItem(dlg, kSrvShareOnly, &kind, &h, &box);
+            SetControlValue((ControlHandle)h, shareOnly ? 1 : 0);
+        } else if (item == kSrvSave) {
+            long pv;
+            get_dialog_text(dlg, kSrvHost, gPrefs.host, sizeof(gPrefs.host));
+            get_dialog_text(dlg, kSrvPort, portStr, sizeof(portStr));
+            pv = atol(portStr);
+            gPrefs.port = (pv > 0 && pv <= 65535L) ? (unsigned short)pv : 8080;
+            get_dialog_text(dlg, kSrvPass, gPrefs.pass, sizeof(gPrefs.pass));
+            gPrefs.mode = shareOnly ? kNetModeShareOnly : kNetModeAuto;
+            prefs_save(&gPrefs);
+            DisposeDialog(dlg);
+            if (gWin) SetPort(gWin);
+
+            if (use_http()) {
+                int status = 0;
+                long rlen = 0;
+                char errbuf[160], ver[48], msg[220];
+                CursHandle watch = GetCursor(watchCursor);
+                if (watch) SetCursor(*watch);
+                if (http_request(&gPrefs, "GET", "/api/v1/status", NULL, NULL, 0,
+                                 &status, gFileBuf, FILE_BUF, &rlen, errbuf, sizeof(errbuf)) &&
+                    status >= 200 && status < 300) {
+                    InitCursor();
+                    ver[0] = '\0';
+                    json_get_string(gFileBuf, gFileBuf + rlen, "version", ver, sizeof(ver));
+                    snprintf(msg, sizeof(msg), "Connected to LanDisc %s via %s.",
+                             ver[0] ? ver : "(ok)", net_stack_name(net_active_stack()));
+                    show_message_alert(msg);
+                } else {
+                    InitCursor();
+                    snprintf(msg, sizeof(msg), "HTTP test failed (status %d): %s",
+                             status, errbuf[0] ? errbuf : "check host and port");
+                    show_message_alert(msg);
+                }
+            }
+            refresh_all();
+            return;
+        } else if (item == kSrvCancel) {
+            DisposeDialog(dlg);
+            if (gWin) SetPort(gWin);
+            return;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* Choose _LANDISC Share dialog                                        */
 /* ------------------------------------------------------------------ */
 
 static ListHandle gVolPickList = NULL;
 
 static pascal Boolean dialog_keys(DialogPtr dlg, EventRecord *ev, short *item) {
-    if (ev->what == mouseDown && gVolPickList) {
+    if (ev->what == keyDown) {
+        char c = (char)(ev->message & charCodeMask);
+        if (c == '\r' || c == 3) { *item = 1; return true; }
+        if (c == 27 || ((ev->modifiers & cmdKey) && c == '.')) { *item = 2; return true; }
+    } else if (ev->what == mouseDown && gVolPickList) {
         Point pt = ev->where;
-        GrafPtr save;
-        GetPort(&save);
+        Rect r = (**gVolPickList).rView;
+        r.right += 16;
         SetPort(dlg);
         GlobalToLocal(&pt);
-        if (PtInRect(pt, &(*gVolPickList)->rView)) {
-            LClick(pt, ev->modifiers, gVolPickList);
-            SetPort(save);
-            *item = kVolText;   /* not a button: keep the dialog open */
+        if (PtInRect(pt, &r)) {
+            if (LClick(pt, ev->modifiers, gVolPickList)) *item = kVolOK;
+            else *item = kVolList;
             return true;
         }
-        SetPort(save);
-    }
-    if (ev->what == keyDown || ev->what == autoKey) {
-        char c = (char)(ev->message & charCodeMask);
-        if (c == '\r' || c == 3) { *item = kVolOK; return true; }
-        if (c == 27 || ((ev->modifiers & cmdKey) && c == '.')) { *item = kVolCancel; return true; }
+    } else if (ev->what == updateEvt && (DialogPtr)ev->message == dlg && gVolPickList) {
+        LUpdate(dlg->visRgn, gVolPickList);
     }
     return false;
 }
 
 static void choose_volume(void) {
     DialogPtr dlg;
-    short item, i, kind;
+    short item, kind, i;
     Handle h;
     Rect box, dataBounds;
     Point cell, cellSize;
-    ListHandle list = NULL;
     VolumeList vl;
-    Boolean onlyControl = true;
-    ModalFilterUPP filter = NewModalFilterUPP(dialog_keys);
+    Boolean showAll = false;
+    ModalFilterUPP flt = NewModalFilterProc(dialog_keys);
 
-    dlg = GetNewDialog(kDlogVolumes, NULL, (WindowPtr)-1L);
-    if (!dlg) { DisposeModalFilterUPP(filter); return; }
+    dlg = GetNewDialog(kDlogVolume, NULL, (WindowPtr)-1L);
+    if (!dlg) { DisposeRoutineDescriptor(flt); return; }
     GetDialogItem(dlg, kVolList, &kind, &h, &box);
     SetPort(dlg);
-    InsetRect(&box, 1, 1);
+    box.right -= 16;
     SetRect(&dataBounds, 0, 0, 1, 0);
     SetPt(&cellSize, 0, 0);
-    list = LNew(&box, &dataBounds, cellSize, 0, dlg, true, false, false, true);
-    if (list) (*list)->selFlags = lOnlyOne;
-    gVolPickList = list;
-    vl.count = 0;
+    gVolPickList = LNew(&box, &dataBounds, cellSize, 0, dlg, true, false, false, true);
+    ShowWindow(dlg);
 
     for (;;) {
-        list_volumes(&vl, onlyControl);
-        if (list) {
-            LDelRow(0, 0, list);
-            for (i = 0; i < vl.count; i++) {
-                LAddRow(1, i, list);
-                SetPt(&cell, 0, i);
-                LSetCell(vl.name[i] + 1, vl.name[i][0], cell, list);
-                if (gHasShare && vl.vref[i] == gVRef) LSetSelect(true, cell, list);
-            }
-            if (vl.count > 0 && selected_row(list) < 0) {
-                SetPt(&cell, 0, 0);
-                LSetSelect(true, cell, list);
-            }
+        list_volumes(&vl, !showAll);
+        LDelRow(0, 0, gVolPickList);
+        for (i = 0; i < vl.count; i++) {
+            char nm[64];
+            p2c(vl.names[i], nm, sizeof(nm));
+            SetPt(&cell, 0, i);
+            LAddRow(1, i, gVolPickList);
+            LSetCell(nm, (short)strlen(nm), cell, gVolPickList);
         }
-        GetDialogItem(dlg, kVolText, &kind, &h, &box);
+        if (vl.count > 0) { SetPt(&cell, 0, 0); LSetSelect(true, cell, gVolPickList); }
         {
-            Str255 t;
-            c2p(onlyControl ? "Volumes that hold STATUS.TXT and COMMAND.TXT:" : "All mounted volumes:", t);
-            SetDialogItemText(h, t);
+            Rect frame = box;
+            InsetRect(&frame, -1, -1);
+            FrameRect(&frame);
         }
-        GetDialogItem(dlg, kVolAll, &kind, &h, &box);
-        if (h) SetControlValue((ControlHandle)h, onlyControl ? 0 : 1);
-        ShowWindow(dlg);
-        if (list) LUpdate(dlg->visRgn, list);
-        item = 0;
-        ModalDialog(filter, &item);
+        LUpdate(dlg->visRgn, gVolPickList);
+
+        do {
+            ModalDialog(flt, &item);
+        } while (item == kVolList);
+
         if (item == kVolAll) {
-            onlyControl = !onlyControl;
+            showAll = !showAll;
+            GetDialogItem(dlg, kVolAll, &kind, &h, &box);
+            SetControlValue((ControlHandle)h, showAll ? 1 : 0);
+            GetDialogItem(dlg, kVolList, &kind, &h, &box);
+            box.right -= 16;
             continue;
         }
-        if (item == kVolList || item == kVolText) continue;
+        if (item == kVolOK) {
+            short row = selected_row(gVolPickList);
+            if (row >= 0 && row < vl.count) {
+                set_share(vl.vrefs[row], vl.names[row]);
+                gPrefs.mode = kNetModeShareOnly;
+                refresh_all();
+            }
+        }
         break;
     }
-    if (item == kVolOK && list) {
-        short row = selected_row(list);
-        if (row >= 0 && row < vl.count) set_share(vl.vref[row], vl.name[row]);
-    }
+
+    LDispose(gVolPickList);
     gVolPickList = NULL;
-    if (list) LDispose(list);
     DisposeDialog(dlg);
-    DisposeModalFilterUPP(filter);
-    SetPort(gWin);
-    refresh_all();
+    DisposeRoutineDescriptor(flt);
+    if (gWin) SetPort(gWin);
 }
 
 /* ------------------------------------------------------------------ */
-/* App Launcher                                                        */
+/* App Launcher + Detect Game Folder                                   */
 /* ------------------------------------------------------------------ */
 
 static void do_launcher(void) {
+    short sr = selected_row(gSlotList), lr = selected_row(gLibList);
     DialogPtr dlg;
-    short item, kind, si, li;
+    short item, kind;
     Handle h;
     Rect box;
-    char text[400];
-    char cmd[200];
-    char res[256];
-    StandardFileReply reply;
-    SFTypeList types;
+    char text[520], cmd[220], res[200];
+    long catalogCount = 0;
 
-    si = selected_row(gSlotList);
-    li = selected_row(gLibList);
-    if (si < 0 || si >= gSlotCount) { set_message("Select a slot first."); SysBeep(1); return; }
-    if (li < 0 || li >= gLibCount) { set_message("Select the library image the app needs first."); SysBeep(1); return; }
+    if (sr < 0 || sr >= gSlotCount) { set_message("Select a slot first."); return; }
+    if (lr < 0 || lr >= gLibCount) { set_message("Select a library image first."); return; }
 
-    snprintf(text, sizeof(text),
-             "Load #%d  %s\rinto slot %s, then choose the application to launch.\r\r"
-             "Use \"Load Only\" to mount the disc without launching anything.",
-             (int)gLib[li].index, gLib[li].path, gSlots[si].name);
+    if (gUsingHTTP) {
+        int status = 0;
+        long rlen = 0;
+        char errbuf[96];
+        if (http_request(&gPrefs, "GET", "/api/v1/apps/catalog?os=mac", NULL, NULL, 0,
+                         &status, gFileBuf, FILE_BUF, &rlen, errbuf, sizeof(errbuf)) &&
+            status >= 200 && status < 300) {
+            json_get_int(gFileBuf, gFileBuf + rlen, "count", &catalogCount);
+        }
+    }
+
     dlg = GetNewDialog(kDlogLauncher, NULL, (WindowPtr)-1L);
     if (!dlg) return;
     GetDialogItem(dlg, kLaunchText, &kind, &h, &box);
+    snprintf(text, sizeof(text),
+             "Slot: %s\rImage: %s\r\r"
+             "Load & Launch mounts this disc on LanDisc, then lets you pick a Classic Mac "
+             "application to launch.%s",
+             gSlots[sr].name, gLib[lr].path,
+             (catalogCount > 0) ? "\r(HTTP App Catalog active for Mac titles.)" : "");
     SetPort(dlg);
     ShowWindow(dlg);
-    item = 0;
-    while (item != kLaunchRun && item != kLaunchCancel && item != kLaunchOnly) {
+    do {
         draw_report(text, &box);
         ModalDialog(NULL, &item);
-    }
+    } while (item != kLaunchRun && item != kLaunchOnly && item != kLaunchCancel);
     DisposeDialog(dlg);
-    SetPort(gWin);
-    InvalRect(&gWin->portRect);
+    if (gWin) SetPort(gWin);
     if (item == kLaunchCancel) return;
 
-    snprintf(cmd, sizeof(cmd), "LOAD %s #%d", gSlots[si].name, (int)gLib[li].index);
-    if (!send_command(cmd, res, sizeof(res))) {
+    {
+        Boolean ok;
+        if (gUsingHTTP) {
+            char escImg[200], escSlot[64], body[320], errbuf[160];
+            int status = 0;
+            long rlen = 0;
+            json_escape(gLib[lr].path, escImg, sizeof(escImg));
+            json_escape(gSlots[sr].name, escSlot, sizeof(escSlot));
+            snprintf(body, sizeof(body), "{\"slot\":\"%s\",\"image\":\"%s\",\"os\":\"mac\"}",
+                     escSlot, escImg);
+            ok = http_request(&gPrefs, "POST", "/api/v1/apps/launch", "application/json",
+                              body, (long)strlen(body), &status, gFileBuf, FILE_BUF, &rlen,
+                              errbuf, sizeof(errbuf)) && status >= 200 && status < 300;
+            if (ok) snprintf(res, sizeof(res), "OK loaded %s into %s", gLib[lr].path, gSlots[sr].name);
+            else snprintf(res, sizeof(res), "ERR launch API failed (%d): %s", status, errbuf);
+        } else {
+            snprintf(cmd, sizeof(cmd), "LOAD %s %s", gSlots[sr].name, gLib[lr].path);
+            ok = send_share_command(cmd, res, sizeof(res));
+        }
         refresh_all();
         set_message(res);
-        return;
+        if (!ok || item == kLaunchOnly) return;
     }
-    refresh_all();
-    set_message(res);
-    if (item == kLaunchOnly) return;
 
-    types[0] = 'APPL';
-    StandardGetFile(NULL, 1, types, &reply);
-    if (reply.sfGood) {
-        LaunchParamBlockRec lpb;
-        memset(&lpb, 0, sizeof(lpb));
-        lpb.launchBlockID = extendedBlock;
-        lpb.launchEPBLength = extendedBlockLen;
-        lpb.launchFileFlags = 0;
-        lpb.launchControlFlags = launchContinue | launchNoFileFlags;
-        lpb.launchAppSpec = &reply.sfFile;
-        lpb.launchAppParameters = NULL;
-        if (LaunchApplication(&lpb) != noErr) {
-            set_message("The disc is loaded, but the application could not be launched.");
+    {
+        SFTypeList types;
+        StandardFileReply reply;
+        LaunchParamBlockRec lp;
+        OSErr err;
+        types[0] = 'APPL';
+        StandardGetFile(NULL, 1, types, &reply);
+        if (!reply.sfGood) return;
+        memset(&lp, 0, sizeof(lp));
+        lp.launchBlockID = extendedBlock;
+        lp.launchEPBLength = extendedBlockLen;
+        lp.launchControlFlags = launchContinue | launchNoFileFlags;
+        lp.launchAppSpec = &reply.sfFile;
+        err = LaunchApplication(&lp);
+        if (err != noErr) {
+            snprintf(res, sizeof(res), "Could not launch application (%d).", (int)err);
+            set_message(res);
         }
     }
+}
+
+static void get_folder_name(short vref, long dirID, char *out, short outsz) {
+    CInfoPBRec pb;
+    Str255 nm;
+    out[0] = '\0';
+    nm[0] = 0;
+    memset(&pb, 0, sizeof(pb));
+    pb.dirInfo.ioNamePtr = nm;
+    pb.dirInfo.ioVRefNum = vref;
+    pb.dirInfo.ioDrDirID = dirID;
+    pb.dirInfo.ioFDirIndex = -1;
+    if (PBGetCatInfoSync(&pb) == noErr) p2c(nm, out, outsz);
+}
+
+static void do_detect_folder(void) {
+    SFTypeList types;
+    StandardFileReply reply;
+    char appName[64], folderName[64], escApp[128], escFolder[128];
+    char body[2048], errbuf[160], msg[384];
+    char reqDisc[24], title[96], suggested[128];
+    int status = 0;
+    long rlen = 0;
+    size_t pos;
+    short idx, fcount = 0;
+    CursHandle watch;
+
+    if (!use_http()) {
+        show_message_alert("Detect Game Folder requires HTTP mode. Configure a server in File -> Server...");
+        return;
+    }
+
+    types[0] = 'APPL';
+    StandardGetFile(NULL, -1, types, &reply);
+    if (!reply.sfGood) return;
+
+    p2c(reply.sfFile.name, appName, sizeof(appName));
+    get_folder_name(reply.sfFile.vRefNum, reply.sfFile.parID, folderName, sizeof(folderName));
+    json_escape(appName, escApp, sizeof(escApp));
+    json_escape(folderName, escFolder, sizeof(escFolder));
+
+    pos = (size_t)snprintf(body, sizeof(body),
+                           "{\"os\":\"mac\",\"items\":[{\"name\":\"%s\",\"exe\":\"%s\",\"folder\":\"%s\",\"files\":[",
+                           escApp, escApp, escFolder);
+
+    for (idx = 1; fcount < 24 && pos + 80 < sizeof(body); idx++) {
+        CInfoPBRec pb;
+        Str255 nm;
+        char fn[64], escFn[128];
+        nm[0] = 0;
+        memset(&pb, 0, sizeof(pb));
+        pb.hFileInfo.ioNamePtr = nm;
+        pb.hFileInfo.ioVRefNum = reply.sfFile.vRefNum;
+        pb.hFileInfo.ioDirID = reply.sfFile.parID;
+        pb.hFileInfo.ioFDirIndex = idx;
+        if (PBGetCatInfoSync(&pb) != noErr) break;
+        p2c(nm, fn, sizeof(fn));
+        json_escape(fn, escFn, sizeof(escFn));
+        pos += (size_t)snprintf(body + pos, sizeof(body) - pos, "%s\"%s\"",
+                                fcount ? "," : "", escFn);
+        fcount++;
+    }
+    snprintf(body + pos, sizeof(body) - pos, "]}]}");
+
+    watch = GetCursor(watchCursor);
+    if (watch) SetCursor(*watch);
+    if (!http_request(&gPrefs, "POST", "/api/v1/apps/detect", "application/json",
+                      body, (long)strlen(body), &status, gFileBuf, FILE_BUF, &rlen,
+                      errbuf, sizeof(errbuf))) {
+        InitCursor();
+        snprintf(msg, sizeof(msg), "Detect failed: %s", errbuf);
+        show_message_alert(msg);
+        return;
+    }
+    InitCursor();
+    if (status < 200 || status >= 300) {
+        snprintf(msg, sizeof(msg), "Detect returned HTTP %d.", status);
+        show_message_alert(msg);
+        return;
+    }
+
+    reqDisc[0] = '\0';
+    title[0] = '\0';
+    suggested[0] = '\0';
+    {
+        const char *resStart = strstr(gFileBuf, "\"results\"");
+        const char *os, *oe;
+        if (resStart && json_next_object(resStart, gFileBuf + rlen, &os, &oe)) {
+            json_get_string(os, oe, "requires_disc", reqDisc, sizeof(reqDisc));
+            json_get_string(os, oe, "title", title, sizeof(title));
+            json_get_string(os, oe, "suggested_image", suggested, sizeof(suggested));
+        }
+    }
+
+    if (suggested[0]) {
+        short i;
+        for (i = 0; i < gLibCount; i++) {
+            if (ci_equal(gLib[i].path, suggested)) {
+                select_row(gLibList, i);
+                break;
+            }
+        }
+        snprintf(msg, sizeof(msg), "%s: requires disc = %s. Suggested disc: %s (selected in Library).",
+                 title[0] ? title : appName, reqDisc[0] ? reqDisc : "unknown", suggested);
+    } else {
+        snprintf(msg, sizeof(msg), "%s: requires disc = %s. No matching disc found in library.",
+                 title[0] ? title : appName, reqDisc[0] ? reqDisc : "unknown");
+    }
+    set_message(msg);
+    show_message_alert(msg);
 }
 
 /* ------------------------------------------------------------------ */
@@ -892,67 +1344,65 @@ static void do_launcher(void) {
 /* ------------------------------------------------------------------ */
 
 static ListHandle make_list(const Rect *bounds) {
-    Rect dataBounds, b = *bounds;
+    Rect view = *bounds, dataBounds;
     Point cellSize;
-    ListHandle list;
+    ListHandle lh;
+    view.right -= 16;
     SetRect(&dataBounds, 0, 0, 1, 0);
     SetPt(&cellSize, 0, 0);
-    list = LNew(&b, &dataBounds, cellSize, 0, gWin, true, false, false, true);
-    if (list) (*list)->selFlags = lOnlyOne;
-    return list;
+    lh = LNew(&view, &dataBounds, cellSize, 0, gWin, true, false, false, true);
+    if (lh) (**lh).selFlags = lOnlyOne;
+    return lh;
 }
 
 static void draw_label(short x, short y, const char *s) {
     Str255 p;
-    c2p(s, p);
     MoveTo(x, y);
+    c2p(s, p);
     DrawString(p);
 }
 
 static void draw_window(void) {
     Rect r;
-    Str255 p;
     SetPort(gWin);
+    EraseRect(&gWin->portRect);
     TextFont(kFontIDGeneva);
-    TextSize(10);
-    draw_label(10, 18, "Slots");
-    draw_label(286, 18, "Library");
-    /* frames around the lists */
-    SetRect(&r, 9, 23, 286, 216); FrameRect(&r);
-    SetRect(&r, 285, 23, 568, 216); FrameRect(&r);
-    if (gSlotList) LUpdate(gWin->visRgn, gSlotList);
-    if (gLibList) LUpdate(gWin->visRgn, gLibList);
-    /* message line */
-    SetRect(&r, 8, 250, 560, 268);
-    EraseRect(&r);
-    c2p(gMessage, p);
-    MoveTo(10, 263);
-    DrawString(p);
+    TextSize(9);
+    draw_label(12, 16, "Slots");
+    draw_label(12, 108, "Library");
+
+    if (gSlotList) { r = (**gSlotList).rView; InsetRect(&r, -1, -1); FrameRect(&r); LUpdate(gWin->visRgn, gSlotList); }
+    if (gLibList)  { r = (**gLibList).rView;  InsetRect(&r, -1, -1); FrameRect(&r); LUpdate(gWin->visRgn, gLibList);  }
+
     DrawControls(gWin);
+    MoveTo(0, 250); LineTo(568, 250);
+    draw_label(10, 266, gMessage);
 }
 
 static void create_window(void) {
-    Rect slotsR = { 24, 10, 215, 270 };
-    Rect libR = { 24, 286, 215, 552 };
+    Rect slotBox, libBox;
     static const char *titles[kBtnCount] = {
-        "Load", "Next Disc", "Eject", "Refresh", "App Launcher...", "Extensions Check...", "Choose Share..."
+        "Load", "Next Disc", "Eject", "Refresh", "App Launcher...", "Extensions...", "Server..."
     };
     static const Rect rects[kBtnCount] = {
-        { 224, 10, 244, 72 },     /* Load */
-        { 224, 78, 244, 150 },    /* Next Disc */
-        { 224, 156, 244, 212 },   /* Eject */
-        { 224, 218, 244, 270 },   /* Refresh */
-        { 224, 286, 244, 372 },   /* App Launcher... */
-        { 224, 378, 244, 478 },   /* Extensions Check... */
-        { 224, 484, 244, 552 }    /* Choose Share... */
+        { 222,  12, 242,  68 },
+        { 222,  74, 242, 150 },
+        { 222, 156, 242, 212 },
+        { 222, 218, 242, 282 },
+        { 222, 288, 242, 392 },
+        { 222, 398, 242, 488 },
+        { 222, 494, 242, 558 }
     };
     short i;
-    gWin = GetNewWindow(kWindMain, NULL, (WindowPtr)-1L);
+
+    gWin = GetNewWindow(kWinMain, NULL, (WindowPtr)-1L);
     SetPort(gWin);
     TextFont(kFontIDGeneva);
-    TextSize(10);
-    gSlotList = make_list(&slotsR);
-    gLibList = make_list(&libR);
+    TextSize(9);
+    SetRect(&slotBox, 12, 22, 556, 94);
+    SetRect(&libBox,  12, 114, 556, 214);
+    gSlotList = make_list(&slotBox);
+    gLibList  = make_list(&libBox);
     for (i = 0; i < kBtnCount; i++) {
         Str255 t;
         c2p(titles[i], t);
@@ -990,7 +1440,8 @@ static void handle_menu(long choice) {
         }
         break;
     case kMenuFile:
-        if (item == kFileChoose) choose_volume();
+        if (item == kFileServer) show_server_dialog();
+        else if (item == kFileChoose) choose_volume();
         else if (item == kFileQuit) gDone = true;
         break;
     case kMenuControl:
@@ -1002,6 +1453,7 @@ static void handle_menu(long choice) {
         break;
     case kMenuApps:
         if (item == kAppsLauncher) do_launcher();
+        else if (item == kAppsDetect) do_detect_folder();
         break;
     }
     HiliteMenu(0);
@@ -1015,7 +1467,7 @@ static void handle_button(short which) {
     case kBtnRefresh: refresh_all(); break;
     case kBtnLauncher: do_launcher(); break;
     case kBtnExtensions: show_extensions_dialog(); break;
-    case kBtnChoose: choose_volume(); break;
+    case kBtnServer: show_server_dialog(); break;
     }
 }
 
@@ -1029,12 +1481,9 @@ static void handle_mouse_down(EventRecord *ev) {
     case inSysWindow:
         SystemClick(ev, win);
         break;
-    case inDrag: {
-        Rect bounds = qd.screenBits.bounds;
-        InsetRect(&bounds, 4, 4);
-        DragWindow(win, ev->where, &bounds);
+    case inDrag:
+        DragWindow(win, ev->where, &qd.screenBits.bounds);
         break;
-    }
     case inGoAway:
         if (TrackGoAway(win, ev->where)) gDone = true;
         break;
@@ -1046,17 +1495,22 @@ static void handle_mouse_down(EventRecord *ev) {
         SetPort(win);
         pt = ev->where;
         GlobalToLocal(&pt);
-        if (FindControl(pt, win, &ctl) && TrackControl(ctl, pt, NULL)) {
-            for (i = 0; i < kBtnCount; i++) {
-                if (gButtons[i] == ctl) { handle_button(i); break; }
+        if (FindControl(pt, win, &ctl) != 0) {
+            if (TrackControl(ctl, pt, NULL) != 0) {
+                for (i = 0; i < kBtnCount; i++) if (gButtons[i] == ctl) handle_button(i);
             }
             break;
         }
-        if (gSlotList && PtInRect(pt, &(*gSlotList)->rView)) {
-            LClick(pt, ev->modifiers, gSlotList);
-        } else if (gLibList && PtInRect(pt, &(*gLibList)->rView)) {
-            Boolean dbl = LClick(pt, ev->modifiers, gLibList);
-            if (dbl) do_load();
+        if (gSlotList) {
+            Rect r = (**gSlotList).rView; r.right += 16;
+            if (PtInRect(pt, &r)) { LClick(pt, ev->modifiers, gSlotList); break; }
+        }
+        if (gLibList) {
+            Rect r = (**gLibList).rView; r.right += 16;
+            if (PtInRect(pt, &r)) {
+                Boolean dbl = LClick(pt, ev->modifiers, gLibList);
+                if (dbl) do_load();
+            }
         }
         break;
     }
@@ -1093,6 +1547,9 @@ int main(void) {
         return 1;
     }
 
+    prefs_load(&gPrefs);
+    net_init();
+
     setup_menus();
     create_window();
     refresh_all();
@@ -1124,5 +1581,8 @@ int main(void) {
             break;
         }
     }
+
+    net_shutdown();
+    if (gFileBuf) DisposePtr(gFileBuf);
     return 0;
 }

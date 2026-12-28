@@ -23,6 +23,7 @@ resource 'MENU' (128) {
 resource 'MENU' (129) {
     129, textMenuProc, allEnabled, enabled, "File",
     {
+        "Server...", noIcon, "K", noMark, plain,
         "Choose _LANDISC Share...", noIcon, "O", noMark, plain,
         "-", noIcon, noKey, noMark, plain,
         "Quit", noIcon, "Q", noMark, plain
@@ -44,7 +45,8 @@ resource 'MENU' (130) {
 resource 'MENU' (131) {
     131, textMenuProc, allEnabled, enabled, "Apps",
     {
-        "App Launcher...", noIcon, noKey, noMark, plain
+        "App Launcher...", noIcon, noKey, noMark, plain,
+        "Detect Game Folder...", noIcon, "D", noMark, plain
     }
 };
 
@@ -54,16 +56,16 @@ resource 'WIND' (128) {
 };
 
 resource 'ALRT' (128) {
-    { 80, 60, 210, 440 }, 128,
+    { 80, 60, 224, 456 }, 128,
     { OK, visible, sound1, OK, visible, sound1, OK, visible, sound1, OK, visible, sound1 },
     alertPositionMainScreen
 };
 
 resource 'DITL' (128) {
     {
-        { 96, 290, 116, 360 }, Button { enabled, "OK" },
-        { 10, 16, 88, 364 }, StaticText { disabled,
-            "LanDisc Classic\n\nClient controller for LanDisc on System 7.5.5 through Mac OS 9.2.2.\nUses the _LANDISC control share. No Open Transport or MacTCP needed.\nCraZyP Productions" }
+        { 110, 306, 130, 376 }, Button { enabled, "OK" },
+        { 10, 16, 102, 380 }, StaticText { disabled,
+            "LanDisc Classic\n\nClient controller for LanDisc on System 7.0 through Mac OS 9.2.2.\nSupports HTTP API over Open Transport and MacTCP, with _LANDISC share fallback.\nCraZyP Productions" }
     }
 };
 
@@ -88,7 +90,8 @@ resource 'DLOG' (128) {
 resource 'DITL' (128) {
     {
         { 300, 380, 320, 456 }, Button { enabled, "OK" },
-        { 10, 12, 292, 458 }, UserItem { disabled }
+        { 10, 12, 292, 458 }, UserItem { disabled },
+        { 300, 12, 320, 164 }, Button { enabled, "Download Missing..." }
     }
 };
 
@@ -118,6 +121,26 @@ resource 'DITL' (130) {
         { 34, 14, 160, 326 }, UserItem { disabled },
         { 10, 14, 28, 326 }, StaticText { disabled, "Volumes that hold STATUS.TXT and COMMAND.TXT:" },
         { 170, 14, 190, 200 }, CheckBox { enabled, "Show all mounted volumes" }
+    }
+};
+
+/* Server Settings */
+resource 'DLOG' (131) {
+    { 64, 54, 266, 446 }, dBoxProc, visible, noGoAway, 0x0, 131, "LanDisc Server Settings", alertPositionMainScreen
+};
+
+resource 'DITL' (131) {
+    {
+        { 168, 274, 188, 376 }, Button { enabled, "Save & Test" },
+        { 168, 186, 188, 262 }, Button { enabled, "Cancel" },
+        { 14, 16, 30, 110 }, StaticText { disabled, "Server Host/IP:" },
+        { 12, 116, 30, 374 }, EditText { enabled, "" },
+        { 42, 16, 58, 110 }, StaticText { disabled, "HTTP Port:" },
+        { 40, 116, 58, 186 }, EditText { enabled, "8080" },
+        { 70, 16, 86, 110 }, StaticText { disabled, "Password:" },
+        { 68, 116, 86, 374 }, EditText { enabled, "" },
+        { 100, 16, 118, 374 }, CheckBox { enabled, "Use _LANDISC share only (skip HTTP)" },
+        { 128, 16, 158, 374 }, StaticText { disabled, "^0" }
     }
 };
 

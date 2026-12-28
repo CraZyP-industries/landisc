@@ -48,10 +48,12 @@ type Server struct {
 		Observe(mac, manufacturer, product, arch, platform string) bootdb.Client
 		Pin(mac string, label, osFamily, image *string) (bootdb.Client, error)
 	}
-	InstallSlot string
-	IQNPrefix   string
-	ISCSIPort   string
-	HTTPPort    string
+	InstallSlot     string
+	IQNPrefix       string
+	ISCSIPort       string
+	NetDriveEnabled bool
+	NetDrivePort    string
+	HTTPPort        string
 
 	evOnce sync.Once
 	evMu   sync.Mutex
@@ -411,6 +413,8 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 		"install_slot":     s.installSlot(),
 		"iscsi_iqn_prefix": s.iqnPrefix(),
 		"iscsi_port":       s.iscsiPort(),
+		"netdrive_enabled": s.NetDriveEnabled,
+		"netdrive_port":    s.netdrivePort(),
 		"shares":           s.shareMeta(),
 	})
 }

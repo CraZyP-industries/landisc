@@ -9,7 +9,7 @@ LanDisc turns a folder of disc images into a virtual multi-disc changer. It has 
 
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and Classic Mac HFS/HFS+ images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
 
-> Status: [v0.2.0](https://github.com/CraZyP-industries/landisc/releases/tag/v0.2.0). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.2` tag follows the latest 0.2.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> Status: [v0.2.1](https://github.com/CraZyP-industries/landisc/releases/tag/v0.2.1). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.2` tag follows the latest 0.2.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
@@ -28,7 +28,7 @@ Then open `http://<server>:8080/` and map `\\<server>\disc1` from a client.
 
 - **Classic Mac OS over AFP:** add the optional Netatalk sidecar with `docker compose --profile afp pull && docker compose --profile afp up -d`.
 - **Build from source instead:** use `docker compose up --build` (add `--profile afp` to build the sidecar too).
-- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.2.0`.
+- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.2.1`.
 
 Host networking is the default in `compose.yml` because DOS and Windows 9x find `\\LANDISC` by NetBIOS broadcast, which does not cross a Docker bridge. If you use bridge networking, connect by IP address instead.
 
@@ -119,6 +119,8 @@ Map the writable control share, for example `NET USE Z: \\LANDISC\_LANDISC`.
 `STATUS.TXT` and `LIBRARY.TXT` in the share show the current slots and the numbered library.
 
 ## Disc image formats
+
+LanDisc also indexes floppy, nibble, flux and hard-disk images from Apple II, Classic Mac, Commodore, Amiga, Atari and other retro machines, and serves them as raw files. See [docs/formats.md](docs/formats.md) for the full format list.
 
 | Format | Files | Notes |
 |---|---|---|
@@ -231,3 +233,9 @@ LanDisc adds a dedicated `install` slot next to the disc slots, so a network-boo
 - **Optional live lookup:** off by default. If enabled, unknown machines can be identified through SearXNG and an OpenAI-compatible endpoint (LiteLLM), including the shared RetroNAS settings in `/etc/retronas/ai-lookup.env`. Never commit API keys.
 
 See [docs/clients.md](docs/clients.md) for the RetroNAS chainload entry, `/boot/mac`, and lookup settings.
+
+---
+
+<p align="center">
+  <sub>LanDisc is made by <a href="https://crazypproductions.com">CraZyP Productions</a> and <a href="https://crazypindustries.com">CraZyP Industries</a>. Released under the <a href="LICENSE">MIT License</a>.</sub>
+</p>

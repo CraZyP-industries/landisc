@@ -7,7 +7,7 @@ server:
   log_format: text           # text | json
 
 library:
-  path: /library             # folder of .iso/.cue/.bin/.img/.toast images (mounted read-only)
+  path: /library             # folder of .iso/.cue/.bin/.img/.toast/.ima/.vfd/.dsk/.flp images (mounted read-only)
   rescan_interval: 5m
 
 slots:
@@ -53,6 +53,10 @@ iscsi:
   target_iqn: iqn.2026-12.productions.crazyp.landisc
   eject_delay: 2s            # reserved for a brief offline gap on swap
 
+netdrive:
+  enabled: false             # optional mTCP NetDrive UDP server for MS-DOS and Windows 3.1
+  listen: ":2002"            # UDP port; slots (disc1..discN, install) and library floppy images, read-only
+
 boot:
   install_slot: install      # dedicated installer slot, added to the slot list
   hardware_db_path: ""       # optional local hardware catalog merged over the embedded one
@@ -64,3 +68,8 @@ boot:
     llm_api_key: ""
     llm_model: ""
     timeout: 8s
+
+apps:
+  catalog_path: ""         # optional local app/game catalog (JSON or YAML) merged over the embedded one by id
+  lookup:
+    enabled: false         # optional live lookup for unknown programs; reuses boot.lookup and the RetroNAS ai-lookup env

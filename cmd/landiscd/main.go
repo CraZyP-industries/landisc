@@ -20,6 +20,7 @@ import (
 	"github.com/CraZyP-industries/landisc/internal/command"
 	"github.com/CraZyP-industries/landisc/internal/config"
 	"github.com/CraZyP-industries/landisc/internal/controlshare"
+	"github.com/CraZyP-industries/landisc/internal/iscsi"
 	"github.com/CraZyP-industries/landisc/internal/library"
 	"github.com/CraZyP-industries/landisc/internal/samba"
 	"github.com/CraZyP-industries/landisc/internal/slots"
@@ -302,6 +303,25 @@ func runServe(args []string) error {
 			}
 		}
 	}()
+	if cfg.ISCSI.Enabled {
+		is := &iscsi.Server{
+			Listen: cfg.ISCSI.Listen, TargetIQN: cfg.ISCSI.TargetIQN, EjectDelay: cfg.ISCSI.EjectDelay, Log: log,
+			Slots: func() []iscsi.Slot {
+				var out []iscsi.Slot
+				for _, st := range m.Slots() {
+					iso := iscsi.SlotPath(m.SlotsDir(), st.Name)
+					out = append(out, iscsi.Slot{Name: st.Name, ISOPath: iso, Generation: st.Generation, Loaded: st.State == "ready" && st.Image != ""})
+				}
+				return out
+			},
+		}
+		go func() {
+			if err := is.ListenAndServe(ctx, cfg.ISCSI.Listen); err != nil {
+				log.Error("iscsi server", "err", err)
+			}
+		}()
+	}
+
 	log.Info("landiscd ready", "version", version, "slots", len(cfg.SlotNames()), "library", cfg.Library.Path)
 	<-ctx.Done()
 	log.Info("shutting down")

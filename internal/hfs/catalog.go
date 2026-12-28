@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 )
 
 type catEntry struct {
@@ -78,6 +79,9 @@ func (v *Volume) Nodes() ([]Node, error) {
 	for _, e := range entries {
 		if e.node.ID == 2 && e.node.IsDir {
 			continue // root directory itself
+		}
+		if privateHFSName(e.name) || privateParent(e.parent, names) {
+			continue
 		}
 		parent, ok := pathOf(e.parent)
 		if !ok {
@@ -181,4 +185,30 @@ func parsePlusRecord(b []byte) (catEntry, bool) {
 		return e, true
 	}
 	return e, false
+}
+
+// privateHFSName reports HFS+ metadata directories that macOS hides.
+// Real hdiutil HFS+ volumes contain ".HFS+ Private Directory Data\r" and
+// "HFS+ Private Data"; they are not user files.
+func privateHFSName(name string) bool {
+	n := strings.TrimRight(name, "\r")
+	switch n {
+	case ".HFS+ Private Directory Data", "HFS+ Private Data", "\x00\x00\x00\x00HFS+ Private Data":
+		return true
+	}
+	return strings.Contains(n, "HFS+ Private Data") || strings.Contains(n, "HFS+ Private Directory Data")
+}
+
+func privateParent(id uint32, names map[uint32]catEntry) bool {
+	for depth := 0; id != 2 && id != 1 && depth < 128; depth++ {
+		d, ok := names[id]
+		if !ok {
+			return false
+		}
+		if privateHFSName(d.name) {
+			return true
+		}
+		id = d.parent
+	}
+	return false
 }

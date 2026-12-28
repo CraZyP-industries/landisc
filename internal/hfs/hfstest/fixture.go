@@ -1,4 +1,4 @@
-package hfs
+package hfstest
 
 import (
 	"encoding/binary"

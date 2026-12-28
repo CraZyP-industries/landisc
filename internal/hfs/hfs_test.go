@@ -3,10 +3,11 @@ package hfs
 import (
 	"bytes"
 	"encoding/binary"
+	"github.com/CraZyP-industries/landisc/internal/hfs/hfstest"
 	"testing"
 )
 
-func sampleNodes() []FixtureNode {
+func sampleNodes() []hfstest.FixtureNode {
 	var app [32]byte
 	copy(app[0:], "APPLsyst")
 	app[8] = 0x20 // kHasBundle
@@ -14,7 +15,7 @@ func sampleNodes() []FixtureNode {
 	copy(doc[0:], "TEXTttxt")
 	var dir [32]byte
 	dir[8] = 0x04
-	return []FixtureNode{
+	return []hfstest.FixtureNode{
 		{Parent: 2, Name: "My App", ID: 16, Data: []byte("data fork of app"), Rsrc: []byte("RESOURCE-FORK-BYTES"), Finder: app},
 		{Parent: 2, Name: "Docs", ID: 17, Dir: true, Finder: dir},
 		{Parent: 17, Name: "Read/Me", ID: 18, Data: []byte("hello mac"), Finder: doc},
@@ -65,7 +66,7 @@ func keys(m map[string]Node) []string {
 }
 
 func TestClassicHFS(t *testing.T) {
-	img := BuildClassicFixture("Mac Vol", sampleNodes())
+	img := hfstest.BuildClassicFixture("Mac Vol", sampleNodes())
 	v, err := Open(bytes.NewReader(img))
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +79,7 @@ func TestClassicHFS(t *testing.T) {
 
 func TestHFSPlus(t *testing.T) {
 	for _, sig := range []string{"H+", "HX"} {
-		img := BuildPlusFixture("Plus Vol", sampleNodes(), sig)
+		img := hfstest.BuildPlusFixture("Plus Vol", sampleNodes(), sig)
 		v, err := Open(bytes.NewReader(img))
 		if err != nil {
 			t.Fatalf("%s: %v", sig, err)
@@ -91,7 +92,7 @@ func TestHFSPlus(t *testing.T) {
 }
 
 func TestApplePartitionMap(t *testing.T) {
-	hfs := BuildClassicFixture("APM Vol", sampleNodes())
+	hfs := hfstest.BuildClassicFixture("APM Vol", sampleNodes())
 	const bs = 512
 	start := 64 // blocks
 	img := make([]byte, start*bs+len(hfs))

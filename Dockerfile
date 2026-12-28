@@ -19,7 +19,7 @@ COPY examples/landisc.yaml /etc/landisc/landisc.yaml
 COPY dos/LANDISC.BAT /usr/share/landisc/LANDISC.BAT
 RUN chmod 0755 /usr/local/bin/entrypoint.sh && chown -R landisc:landisc /var/lib/landisc
 VOLUME ["/var/lib/landisc", "/library"]
-EXPOSE 445 139 137/udp 138/udp 8080 2323
+EXPOSE 445 139 137/udp 138/udp 8080 2323 3260
 HEALTHCHECK --interval=30s --timeout=5s CMD ["/usr/local/bin/landiscd", "healthcheck"]
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["serve", "--config", "/etc/landisc/landisc.yaml"]

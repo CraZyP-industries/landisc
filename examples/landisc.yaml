@@ -46,3 +46,9 @@ control:
   share_watch: true
   poll_interval: 2s
   stable_for: 1s
+
+iscsi:
+  enabled: false             # optional userspace iSCSI CD-ROM target, one LUN per slot
+  listen: ":3260"
+  target_iqn: iqn.2026-12.productions.crazyp.landisc
+  eject_delay: 2s            # reserved for a brief offline gap on swap

@@ -124,7 +124,10 @@ func New(lib *library.Library, opts Options) (*Manager, error) {
 	return m, nil
 }
 
-func (m *Manager) slotsDir() string   { return filepath.Join(m.opts.DataDir, "slots") }
+func (m *Manager) slotsDir() string { return filepath.Join(m.opts.DataDir, "slots") }
+
+// SlotsDir is the directory that holds materialized slot views.
+func (m *Manager) SlotsDir() string   { return m.slotsDir() }
 func (m *Manager) viewsDir() string   { return filepath.Join(m.opts.DataDir, "views") }
 func (m *Manager) stagingDir() string { return filepath.Join(m.slotsDir(), ".staging") }
 func (m *Manager) trashDir() string   { return filepath.Join(m.slotsDir(), ".trash") }
@@ -397,6 +400,11 @@ func (m *Manager) ensureView(key string, img library.Image, full string, slotNam
 	dir := filepath.Join(m.viewsDir(), key)
 	if e, ok := m.cache[key]; ok {
 		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			if _, err := os.Stat(filepath.Join(dir, "raw", "disc.iso")); err != nil {
+				if err := writeRawView(dir, full); err != nil {
+					return "", nil, err
+				}
+			}
 			e.LastUsed = time.Now()
 			return dir, e, nil
 		}
@@ -438,6 +446,14 @@ func (m *Manager) ensureView(key string, img library.Image, full string, slotNam
 	if err := m.makeRoom(written, slotName); err != nil {
 		makeWritableRemove(tmp)
 		return "", nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(tmp, "raw"), 0o755); err != nil {
+		makeWritableRemove(tmp)
+		return "", nil, err
+	}
+	if _, err := im.WriteCookedISO(filepath.Join(tmp, "raw", "disc.iso")); err != nil {
+		makeWritableRemove(tmp)
+		return "", nil, fmt.Errorf("raw view of %s: %w", img.Path, err)
 	}
 	meta := fmt.Sprintf("{\n  \"image\": %q,\n  \"label\": %q,\n  \"format\": %q\n}\n", img.Path, im.Label(), im.Format())
 	_ = os.WriteFile(filepath.Join(tmp, ".view.json"), []byte(meta), 0o644)
@@ -675,4 +691,18 @@ func (m *Manager) setUse(slotName, key string) {
 	m.useMu.Lock()
 	m.inUse[slotName] = key
 	m.useMu.Unlock()
+}
+
+func writeRawView(dir, full string) error {
+	im, err := discimage.Open(full)
+	if err != nil {
+		return err
+	}
+	defer im.Close()
+	raw := filepath.Join(dir, "raw")
+	if err := os.MkdirAll(raw, 0o755); err != nil {
+		return err
+	}
+	_, err = im.WriteCookedISO(filepath.Join(raw, "disc.iso"))
+	return err
 }

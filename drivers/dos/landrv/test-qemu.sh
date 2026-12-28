@@ -9,9 +9,13 @@
 #     HIMEMX.EXE, JEMM386.EXE, MEM.EXE, NE2000.COM, and SHSUCDX.COM
 #   - Built LANDRV.SYS and LANDISC.EXE (from Open Watcom 2.0)
 #
+#   - For the AMD PCnet run: PCNTPK.COM (AMD PCnet packet driver), passed with
+#     --pcntpk or PCNTPK_COM
+#
 # Usage:
 #   FREEDOS_IMG=/path/to/freedos-boot.img \
-#     ./test-qemu.sh [--landrv ./LANDRV.SYS] [--landisc ../../../clients/dos/LANDISC.EXE]
+#     ./test-qemu.sh [--nic ne2000|pcnet] [--pcntpk /path/to/PCNTPK.COM] \
+#       [--landrv ./LANDRV.SYS] [--landisc ../../../clients/dos/LANDISC.EXE]
 
 set -euo pipefail
 
@@ -22,6 +26,8 @@ FREEDOS_IMG="${FREEDOS_IMG:-}"
 LANDRV_SYS="${LANDRV_SYS:-$SCRIPT_DIR/LANDRV.SYS}"
 LANDISC_EXE="${LANDISC_EXE:-$REPO_ROOT/clients/dos/LANDISC.EXE}"
 KEEP_TMP=0
+NIC="${NIC:-ne2000}"
+PCNTPK_COM="${PCNTPK_COM:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -29,6 +35,8 @@ while [[ $# -gt 0 ]]; do
     --landrv)      LANDRV_SYS="$2"; shift 2 ;;
     --landisc)     LANDISC_EXE="$2"; shift 2 ;;
     --keep-tmp)    KEEP_TMP=1; shift ;;
+    --nic)         NIC="$2"; shift 2 ;;
+    --pcntpk)      PCNTPK_COM="$2"; shift 2 ;;
     -h|--help)
       sed -n '2,18p' "$0"
       exit 0
@@ -49,6 +57,21 @@ if [[ ! -f "$LANDISC_EXE" ]]; then
   echo "ERROR: LANDISC.EXE not found at $LANDISC_EXE (build with Open Watcom first)" >&2
   exit 1
 fi
+
+case "$NIC" in
+  ne2000)
+    PKTDRV_LINE='LH \NE2000.COM 0x60 9 0x300 > COM1'
+    ;;
+  pcnet)
+    if [[ -z "$PCNTPK_COM" || ! -f "$PCNTPK_COM" ]]; then
+      echo "ERROR: --nic pcnet needs PCNTPK.COM (set PCNTPK_COM or pass --pcntpk)" >&2
+      exit 1
+    fi
+    PKTDRV_LINE='LH \PCNTPK.COM INT=0x60 > COM1'
+    ;;
+  *) echo "ERROR: --nic must be ne2000 or pcnet" >&2; exit 2 ;;
+esac
+echo "NIC under test: $NIC"
 
 for tool in qemu-system-i386 mcopy mdel python3 go; do
   command -v "$tool" >/dev/null || { echo "ERROR: missing required tool: $tool" >&2; exit 1; }
@@ -83,6 +106,22 @@ echo "=== 2. Generating ALPHA.ISO and BETA.ISO ==="
 mkdir -p "$WORKDIR/lib" "$WORKDIR/data" "$WORKDIR/iso-alpha" "$WORKDIR/iso-beta"
 printf "HELLO FROM ALPHA DISC - LANDRV PHASE 2\r\n" > "$WORKDIR/iso-alpha/ALPHA.TXT"
 printf "HELLO FROM BETA DISC - HOT SWAP OK\r\n" > "$WORKDIR/iso-beta/BETA.TXT"
+
+# Multi-sector file in a subdirectory: 300 numbered 64-byte lines = 19,200 bytes
+# (10 cooked 2048-byte CD sectors), so reading it needs Read Long with count > 1
+# plus directory traversal into \SUBDIR.
+mkdir -p "$WORKDIR/iso-alpha/SUBDIR" "$WORKDIR/iso-beta/SUBDIR"
+for disc in alpha beta; do
+  tag="$(echo "$disc" | tr a-z A-Z)"
+  for i in $(seq 0 299); do
+    printf '%s-MULTI-LINE-%04d-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789-END\r\n' "$tag" "$i"
+  done > "$WORKDIR/iso-$disc/SUBDIR/MULTI.TXT"
+done
+MULTI_SHA_ALPHA="$(sha256sum "$WORKDIR/iso-alpha/SUBDIR/MULTI.TXT" | cut -d' ' -f1)"
+MULTI_SHA_BETA="$(sha256sum "$WORKDIR/iso-beta/SUBDIR/MULTI.TXT" | cut -d' ' -f1)"
+MULTI_SIZE_ALPHA="$(stat -c %s "$WORKDIR/iso-alpha/SUBDIR/MULTI.TXT")"
+MULTI_SIZE_BETA="$(stat -c %s "$WORKDIR/iso-beta/SUBDIR/MULTI.TXT")"
+export MULTI_SHA_ALPHA MULTI_SHA_BETA MULTI_SIZE_ALPHA MULTI_SIZE_BETA
 
 make_iso() {
   local src="$1" out="$2" vol="$3"
@@ -146,9 +185,12 @@ prepare_floppy() {
 
   mcopy -o -i "$img" "$LANDRV_SYS"  ::/LANDRV.SYS
   mcopy -o -i "$img" "$LANDISC_EXE" ::/LANDISC.EXE
+  if [[ "$NIC" == "pcnet" ]]; then
+    mcopy -o -i "$img" "$PCNTPK_COM" ::/PCNTPK.COM
+  fi
 
   printf '!LASTDRIVE=Z\r\n!BUFFERS=20\r\n!FILES=40\r\nDOS=HIGH,UMB\r\nDOSDATA=UMB\r\nDEVICE=\FREEDOS\BIN\HIMEMX.EXE\r\nDEVICE=\FREEDOS\BIN\JEMM386.EXE NOEMS X=TEST I=TEST\r\nDEVICEHIGH=\LANDRV.SYS /D:LANDISC1 /S:10.0.2.2:%s /L:10.0.2.15 /I:0x60 /M:disc1\r\nSHELLHIGH=\FREEDOS\BIN\COMMAND.COM \FREEDOS\BIN /E:2048 /F /P=\FDAUTO.BAT\r\n' "$udp_port" > "$WORKDIR/FDCONFIG.SYS"
-  printf '@ECHO OFF\r\nSET PATH=\FREEDOS\BIN;\\\r\nLH \NE2000.COM 0x60 9 0x300 > COM1\r\nLH \FREEDOS\BIN\SHSUCDX.COM /D:LANDISC1 /L:D > COM1\r\nECHO ==BOOT_OK== > COM1\r\n' > "$WORKDIR/FDAUTO.BAT"
+  printf '@ECHO OFF\r\nSET PATH=\FREEDOS\BIN;\\\r\n%s\r\nLH \FREEDOS\BIN\SHSUCDX.COM /D:LANDISC1 /L:D > COM1\r\nECHO ==BOOT_OK== > COM1\r\n' "$PKTDRV_LINE" > "$WORKDIR/FDAUTO.BAT"
 
   printf '@ECHO OFF\r\n%%1 %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9 > COM1\r\nECHO ==END== > COM1\r\n' > "$WORKDIR/RUN.BAT"
   mcopy -o -i "$img" "$WORKDIR/FDCONFIG.SYS" ::/FDCONFIG.SYS
@@ -160,7 +202,8 @@ prepare_floppy "$WORKDIR/fd-v04.img" "$ND_PORT"
 prepare_floppy "$WORKDIR/fd-v03.img" "$PROXY_PORT"
 
 echo "=== 3. Running live FreeDOS 1.3 QEMU test suite ==="
-python3 - "$WORKDIR" "$HTTP_PORT" "$ND_PORT" "$PROXY_PORT" <<'PY'
+python3 - "$WORKDIR" "$HTTP_PORT" "$ND_PORT" "$PROXY_PORT" "$NIC" <<'PY'
+import hashlib
 import json
 import os
 import select
@@ -171,7 +214,11 @@ import threading
 import time
 import urllib.request
 
-workdir, http_port, nd_port, proxy_port = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+workdir, http_port, nd_port, proxy_port, nic = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+QEMU_NIC = {
+    "ne2000": ["-device", "ne2k_isa,netdev=n0,irq=9,iobase=0x300"],
+    "pcnet": ["-device", "pcnet,netdev=n0"],
+}[nic]
 api_base = f"http://127.0.0.1:{http_port}"
 
 KEYMAP = {
@@ -231,7 +278,7 @@ class DosSession:
                 "-fda", floppy_img,
                 "-boot", "a",
                 "-netdev", "user,id=n0,net=10.0.2.0/24,host=10.0.2.2",
-                "-device", "ne2k_isa,netdev=n0,irq=9,iobase=0x300",
+                *QEMU_NIC,
                 "-display", "none",
                 "-serial", "stdio",
                 "-monitor", f"unix:{self.mon_path},server,nowait",
@@ -334,6 +381,30 @@ try:
     type1 = dos.cmd(r"TYPE D:\ALPHA.TXT")
     check("2. DIR D: + TYPE D:\\ALPHA.TXT", "ALPHA" in dir1.upper() and "HELLO FROM ALPHA DISC" in type1.upper(), "ALPHA.TXT verified")
 
+    # Test 9: Multi-sector file (>4 KB, spans 10 CD sectors) in a subdirectory.
+    # COPY writes the file to the floppy; the host then compares SHA-256 and size.
+    def check_multi(label, disc_tag):
+        want_sha = os.environ[f"MULTI_SHA_{disc_tag}"]
+        want_size = int(os.environ[f"MULTI_SIZE_{disc_tag}"])
+        dir_sub = dos.cmd(r"DIR D:\SUBDIR")
+        dos.cmd(r"COPY /B D:\SUBDIR\MULTI.TXT A:\MULTI.OUT", timeout=60)
+        img = os.path.join(workdir, "fd-v04.img")
+        out = os.path.join(workdir, "MULTI.OUT")
+        if os.path.exists(out):
+            os.unlink(out)
+        subprocess.run(["mcopy", "-n", "-i", img, "::/MULTI.OUT", out], check=False)
+        subprocess.run(["mdel", "-i", img, "::/MULTI.OUT"], check=False)
+        got = open(out, "rb").read() if os.path.exists(out) else b""
+        got_sha = hashlib.sha256(got).hexdigest()
+        lines = got.count(b"\r\n")
+        check(
+            label,
+            "MULTI" in dir_sub.upper() and len(got) == want_size and got_sha == want_sha,
+            f"{len(got)} bytes, {lines} lines, sha256 {got_sha[:16]} (expected {want_size} bytes, {want_sha[:16]})",
+        )
+
+    check_multi(r"9a. Multi-sector subdir read D:\SUBDIR\MULTI.TXT (ALPHA)", "ALPHA")
+
     # Test 3: LANDISC.EXE DRIVE status
     drv_out = dos.cmd("LANDISC DRIVE")
     print(drv_out, flush=True)
@@ -354,6 +425,8 @@ try:
         "Refreshed D:" in ref_out and "BETA" in dir2.upper() and "HELLO FROM BETA DISC" in type2.upper(),
         "BETA.TXT verified after hot-swap",
     )
+
+    check_multi(r"9b. Multi-sector subdir read after hot-swap (BETA)", "BETA")
 
     # Test 5: Eject disc1 -> DIR D: fails cleanly (no hang) -> reload ALPHA.ISO -> DIR D: recovers
     api_post("/api/v1/slots/disc1/eject")
@@ -466,7 +539,7 @@ try:
         proxy_stop.set()
         t_proxy.join(timeout=2)
 
-    print("\nALL 8 LIVE FREEDOS 1.3 QEMU TESTS PASSED!", flush=True)
+    print(f"\nALL 9 LIVE FREEDOS 1.3 QEMU TESTS PASSED (NIC: {nic})!", flush=True)
 finally:
     if dos:
         dos.close()

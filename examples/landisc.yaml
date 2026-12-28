@@ -64,3 +64,8 @@ boot:
     llm_api_key: ""
     llm_model: ""
     timeout: 8s
+
+apps:
+  catalog_path: ""         # optional local app/game catalog (JSON or YAML) merged over the embedded one by id
+  lookup:
+    enabled: false         # optional live lookup for unknown programs; reuses boot.lookup and the RetroNAS ai-lookup env

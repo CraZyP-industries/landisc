@@ -24,6 +24,7 @@ type Config struct {
 	Control Control `yaml:"control"`
 	ISCSI   ISCSI   `yaml:"iscsi"`
 	Boot    Boot    `yaml:"boot"`
+	Apps    Apps    `yaml:"apps"`
 }
 
 type Server struct {
@@ -101,6 +102,17 @@ type Boot struct {
 	Lookup         BootLookup   `yaml:"lookup"`
 }
 
+// Apps configures the app and game disc catalog and auto-mount API.
+// Live lookup reuses the boot.lookup endpoints and RetroNAS ai-lookup environment.
+type Apps struct {
+	CatalogPath string     `yaml:"catalog_path"`
+	Lookup      AppsLookup `yaml:"lookup"`
+}
+
+type AppsLookup struct {
+	Enabled bool `yaml:"enabled"`
+}
+
 type BootClient struct {
 	MAC              string `yaml:"mac"`
 	Label            string `yaml:"label"`
@@ -132,6 +144,7 @@ func Default() *Config {
 			StableFor: 1 * time.Second},
 		ISCSI: ISCSI{Enabled: false, Listen: ":3260", TargetIQN: "iqn.2026-12.productions.crazyp.landisc", EjectDelay: 2 * time.Second},
 		Boot:  Boot{InstallSlot: "install", Lookup: BootLookup{Timeout: 8 * time.Second}},
+		Apps:  Apps{},
 	}
 }
 
@@ -239,6 +252,12 @@ func applyBootEnv(c *Config) {
 	if v, ok := os.LookupEnv("LANDISC_BOOT_LOOKUP_ENABLED"); ok {
 		if b, err := strconv.ParseBool(v); err == nil {
 			c.Boot.Lookup.Enabled = b
+		}
+	}
+	envStr("LANDISC_APPS_CATALOG_PATH", &c.Apps.CatalogPath)
+	if v, ok := os.LookupEnv("LANDISC_APPS_LOOKUP_ENABLED"); ok {
+		if b, err := strconv.ParseBool(v); err == nil {
+			c.Apps.Lookup.Enabled = b
 		}
 	}
 }

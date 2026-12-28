@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/images", s.apiImages)
 	mux.HandleFunc("/api/v1/library", s.apiImages)
 	mux.HandleFunc("/api/v1/library/rescan", s.apiRescan)
+	mux.HandleFunc("/api/v1/formats", s.apiFormats)
 	mux.HandleFunc("/api/v1/slots", s.apiSlots)
 	mux.HandleFunc("/api/v1/slots/", s.apiSlot)
 	mux.HandleFunc("/api/v1/events", s.apiEvents)
@@ -218,7 +219,7 @@ func (s *Server) legacySwap(w http.ResponseWriter, r *http.Request) {
 		s.renderLegacy(w, r, "result", legacyData{Message: "Unknown slot: " + slot, Error: true}, http.StatusNotFound)
 		return
 	}
-	s.renderLegacy(w, r, "swap", legacyData{Slot: st.Name, Images: s.Mgr.Library().List()}, http.StatusOK)
+	s.renderLegacy(w, r, "swap", legacyData{Slot: st.Name, Images: opticalOnly(s.Mgr.Library().List())}, http.StatusOK)
 }
 
 func (s *Server) applySwap(w http.ResponseWriter, r *http.Request, slot, image, action string) {
@@ -241,6 +242,17 @@ func (s *Server) applySwap(w http.ResponseWriter, r *http.Request, slot, image, 
 	}
 	d := legacyData{Slots: s.Mgr.Slots(), Message: msg, Error: status != http.StatusOK}
 	s.renderLegacy(w, r, "index", d, status)
+}
+
+// opticalOnly keeps images that can be loaded into a CD-ROM slot.
+func opticalOnly(imgs []library.Image) []library.Image {
+	out := make([]library.Image, 0, len(imgs))
+	for _, im := range imgs {
+		if im.MediaKind == "" || im.Capabilities.OpticalSlot {
+			out = append(out, im)
+		}
+	}
+	return out
 }
 
 func (s *Server) legacyLibrary(w http.ResponseWriter, r *http.Request) {
@@ -391,6 +403,8 @@ func errCode(err error) string {
 		return "image_not_found"
 	case errors.Is(err, slots.ErrCacheFull):
 		return "cache_full"
+	case errors.Is(err, slots.ErrNotOptical):
+		return "not_optical"
 	}
 	return "bad_request"
 }
@@ -441,17 +455,49 @@ func (s *Server) apiImages(w http.ResponseWriter, r *http.Request) {
 	imgs := s.Mgr.Library().List()
 	q := strings.ToLower(r.URL.Query().Get("q"))
 	plat := strings.ToLower(r.URL.Query().Get("platform"))
+	kind := strings.ToLower(r.URL.Query().Get("media_kind"))
 	out := []library.Image{}
 	for _, im := range imgs {
 		if q != "" && !strings.Contains(strings.ToLower(im.Path+" "+im.Label), q) {
 			continue
 		}
-		if plat != "" && im.Platform != plat {
+		if plat != "" && !im.HasPlatform(plat) {
+			continue
+		}
+		if kind != "" && im.MediaKind != kind {
 			continue
 		}
 		out = append(out, im)
 	}
 	writeJSON(w, 200, out)
+}
+
+// apiFormats lists every disk image format LanDisc recognizes.
+func (s *Server) apiFormats(w http.ResponseWriter, r *http.Request) {
+	kind := strings.ToLower(r.URL.Query().Get("media_kind"))
+	plat := strings.ToLower(r.URL.Query().Get("platform"))
+	out := []library.FormatInfo{}
+	exts := map[string]bool{}
+	for _, f := range library.SupportedFormats() {
+		if kind != "" && f.MediaKind != kind {
+			continue
+		}
+		if plat != "" && !containsStr(f.Platforms, plat) {
+			continue
+		}
+		out = append(out, f)
+		exts[f.Extension] = true
+	}
+	writeJSON(w, 200, map[string]any{"count": len(out), "extensions": len(exts), "formats": out})
+}
+
+func containsStr(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) apiRescan(w http.ResponseWriter, r *http.Request) {

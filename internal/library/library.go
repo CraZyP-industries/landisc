@@ -26,7 +26,36 @@ type Image struct {
 	Label    string    `json:"label"`
 	Platform string    `json:"platform,omitempty"`
 	Mac      bool      `json:"mac,omitempty"` // holds an HFS or HFS+ volume
+
+	// Added fields. Format keeps its original probed value for backwards
+	// compatibility; FormatID is the canonical format name from the registry.
+	MediaKind    string       `json:"media_kind"`
+	FormatID     string       `json:"format_id"`
+	Platforms    []string     `json:"platforms"`
+	Capabilities Capabilities `json:"capabilities"`
 }
+
+// HasPlatform reports whether the image matches a platform filter: either its
+// legacy Platform (top-level folder or "mac") or one of its registry Platforms.
+func (im Image) HasPlatform(p string) bool {
+	p = strings.ToLower(strings.TrimSpace(p))
+	if p == "" {
+		return true
+	}
+	if im.Platform == p {
+		return true
+	}
+	for _, x := range im.Platforms {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// legacyExt are the extensions indexed before the format registry existed.
+// Their Format field keeps the probed file-system description.
+var legacyExt = map[string]bool{".iso": true, ".img": true, ".toast": true, ".bin": true, ".cue": true, ".dmg": true}
 
 // Library is a thread-safe index of images under a root directory.
 type Library struct {
@@ -40,7 +69,8 @@ func New(root string) *Library { return &Library{root: root} }
 
 func (l *Library) Root() string { return l.root }
 
-var imageExt = map[string]bool{".iso": true, ".img": true, ".toast": true, ".bin": true, ".cue": true, ".dmg": true, ".ima": true, ".vfd": true, ".dsk": true, ".flp": true}
+// imageExt reports whether ext is a recognized image extension.
+func imageExt(ext string) bool { return IsImageExtension(ext) }
 
 // Rescan walks the library tree. A .cue sheet is indexed as one image; the
 // .bin/.iso files it references are not listed separately. A .bin without a
@@ -49,9 +79,17 @@ func (l *Library) Rescan() error {
 	var imgs []Image
 	root := l.root
 	referenced := map[string]bool{}
-	// First pass: find files referenced by cue sheets.
+	companions := map[string]bool{} // descriptor base paths (dir/stem, lower) with .mds/.ccd
+	// First pass: find files referenced by cue sheets and descriptor companions.
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.EqualFold(filepath.Ext(p), ".cue") {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(p))
+		if ext == ".mds" || ext == ".ccd" {
+			companions[strings.ToLower(strings.TrimSuffix(p, filepath.Ext(p)))] = true
+		}
+		if ext != ".cue" {
 			return nil
 		}
 		if sh, err := cue.Parse(p); err == nil {
@@ -74,11 +112,16 @@ func (l *Library) Rescan() error {
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(p))
-		if !imageExt[ext] {
+		if !imageExt(ext) {
 			return nil
 		}
 		if ext != ".cue" {
 			if abs, err := filepath.Abs(p); err == nil && referenced[abs] {
+				return nil
+			}
+		}
+		if ext == ".mdf" || ext == ".img" {
+			if companions[strings.ToLower(strings.TrimSuffix(p, filepath.Ext(p)))] {
 				return nil
 			}
 		}
@@ -103,17 +146,49 @@ func (l *Library) Rescan() error {
 				}
 			}
 		}
-		if format, label, mac, err := discimage.Probe(p); err == nil {
-			img.Format = format
-			img.Label = label
-			img.Mac = mac
-		} else {
-			img.Format = "unknown"
+		header := readHeader(p)
+		finfo, _ := Detect(p, info.Size(), header)
+		probed := false
+		if legacyExt[ext] || finfo.MediaKind == MediaOptical {
+			if format, label, mac, err := discimage.Probe(p); err == nil {
+				img.Format = format
+				img.Label = label
+				img.Mac = mac
+				probed = true
+			} else if legacyExt[ext] {
+				img.Format = "unknown"
+			}
+		}
+		if ext == ".img" && probed {
+			finfo = variant(".img", "optical-img")
+		}
+		img.MediaKind = finfo.MediaKind
+		img.FormatID = finfo.Name
+		img.Platforms = append([]string(nil), finfo.Platforms...)
+		img.Capabilities = finfo.Capabilities
+		img.Capabilities.FileShare = true
+		if img.Format == "" {
+			img.Format = finfo.Name
+		}
+		if probed && img.MediaKind != MediaOptical {
+			// A legacy extension holding a real optical file system is optical.
+			img.MediaKind = MediaOptical
+			img.Capabilities.OpticalSlot = true
+			img.Capabilities.RawBlock = false
+		}
+		if img.Mac && !contains(img.Platforms, "classic-mac") && img.MediaKind == MediaOptical {
+			img.Platforms = append(img.Platforms, "classic-mac")
 		}
 		if i := strings.IndexByte(rel, '/'); i > 0 {
 			img.Platform = strings.ToLower(rel[:i])
 		} else if img.Mac {
 			img.Platform = "mac"
+		}
+		if img.Platform != "" && !contains(img.Platforms, img.Platform) {
+			img.Platforms = append([]string{img.Platform}, img.Platforms...)
+		}
+		if img.Platforms == nil {
+			img.Platforms = []string{}
 		}
 		imgs = append(imgs, img)
 		return nil
@@ -196,4 +271,25 @@ func SafeJoin(root, rel string) (string, error) {
 		return "", fmt.Errorf("path escapes root")
 	}
 	return p, nil
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// readHeader reads at most the first 512 bytes of a file.
+func readHeader(p string) []byte {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	buf := make([]byte, 512)
+	n, _ := f.Read(buf)
+	return buf[:n]
 }

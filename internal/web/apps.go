@@ -16,6 +16,7 @@ type Apps interface {
 	Match(q appdb.Query, lib []appdb.LibraryImage) appdb.Match
 	Rules(client string) ([]appdb.Rule, error)
 	SetRules(client string, rules []appdb.Rule) ([]appdb.Rule, error)
+	Detect(req appdb.DetectRequest, lib []appdb.LibraryImage) appdb.DetectResponse
 }
 
 func (s *Server) appsReady(w http.ResponseWriter) bool {
@@ -201,4 +202,31 @@ func (s *Server) appsLaunch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"slot": st, "image": img.Path, "match": match})
+}
+
+// appsDetect serves POST /api/v1/apps/detect.
+func (s *Server) appsDetect(w http.ResponseWriter, r *http.Request) {
+	if !s.appsReady(w) {
+		return
+	}
+	if r.Method != http.MethodPost {
+		apiError(w, 405, "method_not_allowed", "POST required")
+		return
+	}
+	var req appdb.DetectRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		apiError(w, 400, "bad_request", "invalid JSON")
+		return
+	}
+	if req.Client != "" {
+		if _, err := appdb.NormalizeClient(req.Client); err != nil {
+			apiError(w, 400, "bad_request", err.Error())
+			return
+		}
+	}
+	if len(req.Items) > 1000 {
+		apiError(w, 400, "bad_request", "at most 1000 items per request")
+		return
+	}
+	writeJSON(w, 200, s.Apps.Detect(req, s.appLibrary()))
 }

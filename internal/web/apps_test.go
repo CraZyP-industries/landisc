@@ -90,7 +90,7 @@ func TestAppsCatalogEndpoint(t *testing.T) {
 		Count   int           `json:"count"`
 		Entries []appdb.Entry `json:"entries"`
 	}
-	if code := getJSON(t, ts.URL+"/api/v1/apps/catalog", &all); code != 200 || all.Count != 80 {
+	if code := getJSON(t, ts.URL+"/api/v1/apps/catalog", &all); code != 200 || all.Count != 124 {
 		t.Fatalf("catalog code=%d count=%d", code, all.Count)
 	}
 	var mac struct {
@@ -234,5 +234,43 @@ func TestAppsDisabledWithoutStore(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Fatalf("status %d", resp.StatusCode)
+	}
+}
+
+func TestAppsDetectEndpoint(t *testing.T) {
+	ts, _, _ := appsTestServer(t)
+	var out appdb.DetectResponse
+	body := map[string]any{
+		"os": "dos",
+		"items": []map[string]any{
+			{"name": "Duke Nukem 3D", "exe": `C:\DUKE3D\DUKE3D.EXE`, "folder": `C:\DUKE3D`},
+			{"name": "Unlisted Racer", "exe": "RACER.EXE", "files": []string{"SECDRV.SYS"}},
+			{"name": "Under a Killing Moon", "exe": "MOON.EXE"},
+			{"name": "Plain Notepad", "exe": "NOTEPAD.EXE"},
+		},
+	}
+	if code := sendJSON(t, http.MethodPost, ts.URL+"/api/v1/apps/detect", body, &out); code != 200 {
+		t.Fatalf("detect status %d", code)
+	}
+	if out.Summary.Total != 4 || len(out.Results) != 4 {
+		t.Fatalf("summary = %+v", out.Summary)
+	}
+	if r := out.Results[0]; r.RequiresDisc != "yes" || r.Confidence != "catalog" || r.AppID != "dos-duke-nukem-3d" || r.SuggestedRule == nil {
+		t.Fatalf("duke = %+v", r)
+	}
+	if r := out.Results[1]; r.RequiresDisc != "likely" || r.Confidence != "heuristic" {
+		t.Fatalf("safedisc = %+v", r)
+	}
+	if r := out.Results[2]; r.RequiresDisc != "likely" || r.Confidence != "library_match" || r.SuggestedImage != "dos/killing-moon.iso" {
+		t.Fatalf("library = %+v", r)
+	}
+	if r := out.Results[3]; r.RequiresDisc != "unknown" {
+		t.Fatalf("plain = %+v", r)
+	}
+	if out.Summary.Yes+out.Summary.Likely+out.Summary.Unknown != out.Summary.Total {
+		t.Fatalf("summary mismatch %+v", out.Summary)
+	}
+	if code := sendJSON(t, http.MethodGet, ts.URL+"/api/v1/apps/detect", nil, nil); code != 405 {
+		t.Fatalf("GET detect status %d, want 405", code)
 	}
 }

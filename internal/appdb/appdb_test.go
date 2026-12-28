@@ -20,11 +20,11 @@ func openTest(t *testing.T, override string, lookup LookupConfig) (*Store, strin
 	return s, dir
 }
 
-func TestEmbeddedCatalogHas80Titles(t *testing.T) {
+func TestEmbeddedCatalogHas124Titles(t *testing.T) {
 	s, _ := openTest(t, "", LookupConfig{})
 	all := s.Catalog("", "")
-	if len(all) != 80 {
-		t.Fatalf("embedded entries = %d, want 80", len(all))
+	if len(all) != 124 {
+		t.Fatalf("embedded entries = %d, want 124", len(all))
 	}
 	ids := map[string]bool{}
 	for _, e := range all {
@@ -49,8 +49,8 @@ func TestUserOverrideWinsByID(t *testing.T) {
 	}
 	s, _ := openTest(t, over, LookupConfig{})
 	all := s.Catalog("", "")
-	if len(all) != 81 {
-		t.Fatalf("entries = %d, want 81", len(all))
+	if len(all) != 125 {
+		t.Fatalf("entries = %d, want 125", len(all))
 	}
 	m := s.Match(Query{Exe: "GAME.EXE", Folder: `C:\Program Files\Diablo II`}, []LibraryImage{{Path: "d2.iso", Label: "CUSTOMD2"}, {Path: "old.iso", Label: "DIABLOIIDISC1"}})
 	if m.Entry == nil || m.Entry.Title != "Diablo II (custom)" {

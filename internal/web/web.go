@@ -101,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/apps/catalog", s.appsCatalog)
 	mux.HandleFunc("/api/v1/apps/match", s.appsMatch)
 	mux.HandleFunc("/api/v1/apps/launch", s.appsLaunch)
+	mux.HandleFunc("/api/v1/apps/detect", s.appsDetect)
 	mux.HandleFunc("/api/v1/apps/clients/", s.appsClientRules)
 	mux.HandleFunc("/boot/landisc.ipxe", s.bootIPXE)
 	mux.HandleFunc("/boot/ipxe-load", s.bootIPXELoad)

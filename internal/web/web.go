@@ -48,6 +48,8 @@ type Server struct {
 		Observe(mac, manufacturer, product, arch, platform string) bootdb.Client
 		Pin(mac string, label, osFamily, image *string) (bootdb.Client, error)
 	}
+	Apps Apps
+
 	InstallSlot     string
 	IQNPrefix       string
 	ISCSIPort       string
@@ -99,6 +101,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/boot/clients", s.bootClients)
 	mux.HandleFunc("/api/v1/boot/clients/", s.bootClient)
 	mux.HandleFunc("/api/v1/boot/hardware", s.bootHardware)
+	mux.HandleFunc("/api/v1/apps/catalog", s.appsCatalog)
+	mux.HandleFunc("/api/v1/apps/match", s.appsMatch)
+	mux.HandleFunc("/api/v1/apps/launch", s.appsLaunch)
+	mux.HandleFunc("/api/v1/apps/detect", s.appsDetect)
+	mux.HandleFunc("/api/v1/apps/clients/", s.appsClientRules)
 	mux.HandleFunc("/boot/landisc.ipxe", s.bootIPXE)
 	mux.HandleFunc("/boot/ipxe-load", s.bootIPXELoad)
 	mux.HandleFunc("/boot/mac", s.bootMac)

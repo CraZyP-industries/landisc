@@ -110,3 +110,57 @@ boot:
 Environment overrides are `LANDISC_BOOT_SEARXNG_URL`, `LANDISC_BOOT_LLM_URL`, `LANDISC_BOOT_LLM_API_KEY`, and `LANDISC_BOOT_LLM_MODEL`. When `RETRONAS_AI_LOOKUP_ENABLED=1`, unset values fall back to `RETRONAS_SEARXNG_URL`, `RETRONAS_LLM_URL`, `RETRONAS_LLM_API_KEY`, and `RETRONAS_LLM_MODEL`. RetroNAS can keep those shared values in `/etc/retronas/ai-lookup.env`. Do not commit keys.
 
 Seen clients are stored in `<data_dir>/clients.json`, keyed by MAC address. Pin a client with `PUT /api/v1/boot/clients/<mac>`.
+
+## App and game disc catalog and auto-mount
+
+LanDisc ships a built-in catalog of 124 retro apps and games that want their CD present, covering MS-DOS, Windows 3.1, Windows 95/98/XP, and Classic Mac OS. Controllers can ask which disc a program needs and mount it before launch.
+
+Matching uses three layers:
+
+1. The built-in catalog, merged by `id` with an optional user catalog from `apps.catalog_path` (JSON or YAML).
+2. Per-client app-to-image rules saved in `<data_dir>/app-rules.json`, keyed by client id or MAC address.
+3. An optional live lookup, off by default, that reuses `boot.lookup` and the RetroNAS ai-lookup environment.
+
+User and client rules always win over built-in and live results. Live results are cached in `<data_dir>/app-lookup-cache.json` and never overwrite rules.
+
+Endpoints:
+
+- `GET /api/v1/apps/catalog?os=<family>&q=<text>` lists catalog entries. `os` is one of `dos`, `win31`, `win95`, `win98`, `winxp`, or `mac-classic`.
+- `GET /api/v1/apps/match?exe=<exe>&folder=<folder>&os=<family>&client=<id>` returns the matched rule or catalog entry, ranked library images, the chosen `image`, and `recommended_slot` (default `disc1`). Programs are matched by executable or Mac app name, case-insensitive. Generic names such as Diablo II's `Game.exe`, and names shared by several titles, use the `folder` hint to tell titles apart. Library images match verified volume labels first (including edition labels such as `QUAKE101` and `QUAKE106`). Generic labels such as `DISK1`, and entries without labels, fall back to title and file name matching.
+- `GET /api/v1/apps/clients/<id>/rules` reads a client's saved rules.
+- `PUT /api/v1/apps/clients/<id>/rules` replaces them. Send `{"rules":[{"exe":"game.exe","folder":"Diablo II","os":"win98","image":"games/d2.iso","slot":"disc1"}]}` or a bare JSON array. A rule may set `folder`, `os`, `app_id`, and `slot`.
+- `POST /api/v1/apps/launch` with `{"exe":"quake.exe","folder":"","os":"dos","client":"","slot":"disc1","image":""}` mounts the matched disc, or the explicit `image`, into `slot` (default `disc1`, or the slot saved in a client rule). It returns the slot state, the mounted image, and the match metadata. It returns 404 when nothing matches.
+
+### Detecting programs that need a disc
+
+`POST /api/v1/apps/detect` checks a list of installed programs and reports which ones need their CD. Each item may include `name`, `exe`, `folder`, `files` (file names in the install folder), and `config_snippets` (lines from INI, CFG, or BAT files).
+
+It checks three layers:
+
+1. **Catalog or client rule.** A program that matches the catalog or a saved client rule gets `requires_disc: "yes"` with `confidence: "catalog"`.
+2. **Heuristics.** For unlisted programs, copy-protection and disc-check files (SafeDisc `SECDRV.SYS`, `CLCD16.DLL`, `CLCD32.DLL`, `00000001.TMP`, `DRVMGT.DLL`; SecuROM `CMS16.DLL`, `CMS32_95.DLL`, `CMS32_NT.DLL`; LaserLock `LASERLOK.IN`; `CDCHECK.DLL`, `CDROM.CFG`, `CD.INI`, `DISC1.ID`) or config lines that point at a CD (`CDROM=`, `CDPATH=`, `CDDRIVE=`, `MSCDEX`, `INSERT CD`, or a `D:\` style path next to words like `cd`, `disc`, `video`, or `audio`) give `requires_disc: "likely"` with `confidence: "heuristic"`.
+3. **Library cross-match.** If a library image matches the program by volume label, title, or file name, it is attached as `suggested_image`. A program still marked `unknown` becomes `likely` with `confidence: "library_match"`.
+
+Programs marked `yes` or `likely` include a `suggested_rule` that can be saved with `PUT /api/v1/apps/clients/<id>/rules`. The response also has a `summary` with `total`, `yes`, `likely`, and `unknown` counts.
+
+```bash
+curl -X POST -H 'Content-Type: application/json' \
+  -d '{"os":"dos","items":[{"name":"Duke Nukem 3D","exe":"DUKE3D.EXE","folder":"C:\\DUKE3D"},{"name":"My Racer","exe":"RACER.EXE","files":["RACER.EXE","SECDRV.SYS"]}]}' \
+  http://landisc.local:8080/api/v1/apps/detect
+```
+
+```json
+{"results":[
+  {"name":"Duke Nukem 3D","exe":"DUKE3D.EXE","requires_disc":"yes","confidence":"catalog","app_id":"dos-duke-nukem-3d","reasons":["listed in the disc catalog as Duke Nukem 3D (Atomic Edition)"]},
+  {"name":"My Racer","exe":"RACER.EXE","requires_disc":"likely","confidence":"heuristic","reasons":["found SafeDisc driver SECDRV.SYS"]}
+],"summary":{"total":2,"yes":1,"likely":1,"unknown":0}}
+```
+
+```yaml
+apps:
+  catalog_path: ""
+  lookup:
+    enabled: false
+```
+
+Environment overrides are `LANDISC_APPS_CATALOG_PATH` and `LANDISC_APPS_LOOKUP_ENABLED`. The lookup uses the same SearXNG and OpenAI-compatible settings as the hardware lookup. Do not commit keys.

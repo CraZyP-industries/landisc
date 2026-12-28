@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CraZyP-industries/landisc/internal/appdb"
 	"github.com/CraZyP-industries/landisc/internal/bootdb"
 	"github.com/CraZyP-industries/landisc/internal/command"
 	"github.com/CraZyP-industries/landisc/internal/config"
@@ -244,13 +245,22 @@ func runServe(args []string) error {
 		return fmt.Errorf("boot catalog: %w", err)
 	}
 
+	appStore, err := appdb.Open(cfg.Server.DataDir, cfg.Apps.CatalogPath, appdb.LookupConfig{
+		Enabled: cfg.Apps.Lookup.Enabled, SearxngURL: cfg.Boot.Lookup.SearxngURL,
+		LLMURL: cfg.Boot.Lookup.LLMURL, LLMAPIKey: cfg.Boot.Lookup.LLMAPIKey,
+		LLMModel: cfg.Boot.Lookup.LLMModel, Timeout: cfg.Boot.Lookup.Timeout,
+	})
+	if err != nil {
+		return fmt.Errorf("app catalog: %w", err)
+	}
+
 	started := time.Now()
 	if cfg.HTTP.Enabled {
 		ws := &web.Server{
 			Mgr: m, Engine: eng, AllowGetActions: cfg.Control.AllowGetActions,
 			LegacyCharset: cfg.HTTP.LegacyCharset, RawImages: cfg.HTTP.RawImages,
 			Password: cfg.Control.Password, Started: started, Version: version, Log: log,
-			Boot: bootStore, InstallSlot: cfg.InstallSlot(), IQNPrefix: cfg.ISCSI.TargetIQN,
+			Boot: bootStore, Apps: appStore, InstallSlot: cfg.InstallSlot(), IQNPrefix: cfg.ISCSI.TargetIQN,
 			ISCSIPort: portOf(cfg.ISCSI.Listen, "3260"), HTTPPort: portOf(cfg.HTTP.Listen, "8080"),
 			NetDriveEnabled: cfg.NetDrive.Enabled, NetDrivePort: portOf(cfg.NetDrive.Listen, "2002"),
 			Services: func() map[string]bool {

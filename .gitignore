@@ -7,3 +7,12 @@
 /isos/
 /cache/
 .DS_Store
+
+# iOS / Xcode
+clients/ios/**/.build/
+clients/ios/**/.swiftpm/
+clients/ios/**/xcuserdata/
+clients/ios/**/*.xcodeproj/
+clients/ios/**/DerivedData/
+*.mobileprovision
+*.p12

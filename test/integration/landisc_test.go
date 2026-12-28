@@ -207,7 +207,7 @@ func TestStateRestore(t *testing.T) {
 
 func TestConfig(t *testing.T) {
 	cfg := config.Default()
-	if len(cfg.SlotNames()) != 8 || cfg.SlotNames()[7] != "disc8" || cfg.HTTP.Listen != ":8080" || cfg.Telnet.Listen != ":2323" {
+	if len(cfg.SlotNames()) != 9 || cfg.SlotNames()[7] != "disc8" || cfg.SlotNames()[8] != "install" || cfg.HTTP.Listen != ":8080" || cfg.Telnet.Listen != ":2323" {
 		t.Fatalf("bad defaults: %+v", cfg)
 	}
 	p := filepath.Join(t.TempDir(), "landisc.yaml")
@@ -407,7 +407,7 @@ func TestLegacyHTMLSwap(t *testing.T) {
 func TestRESTAPISwap(t *testing.T) {
 	d := startDaemon(t)
 	code, body := d.get(t, "/api/v1/status")
-	if code != 200 || !strings.Contains(body, "\"slots\":8") {
+	if code != 200 || !strings.Contains(body, "\"slots\":9") {
 		t.Fatalf("status %d %s", code, body)
 	}
 	var imgs []library.Image
@@ -458,7 +458,7 @@ func TestRESTAPISwap(t *testing.T) {
 	}
 	_, body = d.get(t, "/api/v1/slots")
 	var ss []slots.Slot
-	if err := json.Unmarshal([]byte(body), &ss); err != nil || len(ss) != 8 {
+	if err := json.Unmarshal([]byte(body), &ss); err != nil || len(ss) != 9 {
 		t.Fatalf("slots list: %v %s", err, body)
 	}
 }

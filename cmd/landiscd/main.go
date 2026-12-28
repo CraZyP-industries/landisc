@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CraZyP-industries/landisc/internal/bootdb"
 	"github.com/CraZyP-industries/landisc/internal/command"
 	"github.com/CraZyP-industries/landisc/internal/config"
 	"github.com/CraZyP-industries/landisc/internal/controlshare"
@@ -229,12 +230,27 @@ func runServe(args []string) error {
 		go watcher.Run(ctx)
 	}
 
+	pins := make([]bootdb.Pin, 0, len(cfg.Boot.Clients))
+	for _, c := range cfg.Boot.Clients {
+		pins = append(pins, bootdb.Pin{MAC: c.MAC, Label: c.Label, OSFamily: c.OSFamily, RecommendedImage: c.RecommendedImage})
+	}
+	bootStore, err := bootdb.Open(cfg.Server.DataDir, cfg.Boot.HardwareDBPath, pins, bootdb.LookupConfig{
+		Enabled: cfg.Boot.Lookup.Enabled, SearxngURL: cfg.Boot.Lookup.SearxngURL,
+		LLMURL: cfg.Boot.Lookup.LLMURL, LLMAPIKey: cfg.Boot.Lookup.LLMAPIKey,
+		LLMModel: cfg.Boot.Lookup.LLMModel, Timeout: cfg.Boot.Lookup.Timeout,
+	})
+	if err != nil {
+		return fmt.Errorf("boot catalog: %w", err)
+	}
+
 	started := time.Now()
 	if cfg.HTTP.Enabled {
 		ws := &web.Server{
 			Mgr: m, Engine: eng, AllowGetActions: cfg.Control.AllowGetActions,
 			LegacyCharset: cfg.HTTP.LegacyCharset, RawImages: cfg.HTTP.RawImages,
 			Password: cfg.Control.Password, Started: started, Version: version, Log: log,
+			Boot: bootStore, InstallSlot: cfg.InstallSlot(), IQNPrefix: cfg.ISCSI.TargetIQN,
+			ISCSIPort: portOf(cfg.ISCSI.Listen, "3260"), HTTPPort: portOf(cfg.HTTP.Listen, "8080"),
 			Services: func() map[string]bool {
 				return map[string]bool{"http": cfg.HTTP.Enabled, "telnet": cfg.Telnet.Enabled, "smb": cfg.SMB.Enabled, "control_share": cfg.Control.ShareWatch}
 			},
@@ -450,4 +466,12 @@ func runSlotCLI(args []string) error {
 		return fmt.Errorf("server returned %s", resp.Status)
 	}
 	return nil
+}
+
+func portOf(addr, fallback string) string {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil || port == "" {
+		return fallback
+	}
+	return port
 }

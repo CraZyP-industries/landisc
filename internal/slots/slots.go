@@ -105,10 +105,13 @@ func New(lib *library.Library, opts Options) (*Manager, error) {
 		opts.CacheMaxBytes = 16 << 30
 	}
 	m := &Manager{opts: opts, lib: lib, log: opts.Logger, cache: map[string]*cacheEntry{}, inUse: map[string]string{}}
-	for _, d := range []string{"slots", "slots/.staging", "slots/.trash", "views", "control"} {
+	for _, d := range []string{"slots", "slots/.staging", "slots/.trash", "view-cache", "views", "views-mac", "control"} {
 		if err := os.MkdirAll(filepath.Join(opts.DataDir, d), 0o755); err != nil {
 			return nil, err
 		}
+	}
+	if err := m.migrateViewCache(); err != nil {
+		return nil, err
 	}
 	for i, n := range opts.SlotNames {
 		s := &slot{Slot: Slot{Name: n, Number: i + 1, State: "empty"}}
@@ -128,7 +131,7 @@ func (m *Manager) slotsDir() string { return filepath.Join(m.opts.DataDir, "slot
 
 // SlotsDir is the directory that holds materialized slot views.
 func (m *Manager) SlotsDir() string   { return m.slotsDir() }
-func (m *Manager) viewsDir() string   { return filepath.Join(m.opts.DataDir, "views") }
+func (m *Manager) viewsDir() string   { return filepath.Join(m.opts.DataDir, "view-cache") }
 func (m *Manager) stagingDir() string { return filepath.Join(m.slotsDir(), ".staging") }
 func (m *Manager) trashDir() string   { return filepath.Join(m.slotsDir(), ".trash") }
 
@@ -390,7 +393,76 @@ func (m *Manager) rebuildAll() error {
 	// Touch mtime so some clients notice changes.
 	now := time.Now()
 	_ = os.Chtimes(all, now, now)
+	return m.publishHostViews()
+}
+
+// migrateViewCache moves an older cache stored directly in views/.
+func (m *Manager) migrateViewCache() error {
+	oldIndex := filepath.Join(m.opts.DataDir, "views", "index.json")
+	newIndex := filepath.Join(m.viewsDir(), "index.json")
+	if _, err := os.Stat(newIndex); err == nil {
+		return nil
+	}
+	if _, err := os.Stat(oldIndex); err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(m.opts.DataDir, "views"))
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if name != "index.json" && !isCacheKey(name) {
+			continue
+		}
+		src := filepath.Join(m.opts.DataDir, "views", name)
+		dst := filepath.Join(m.viewsDir(), name)
+		if err := os.Rename(src, dst); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func isCacheKey(name string) bool {
+	if len(name) != 16 {
+		return false
+	}
+	for _, c := range name {
+		if !strings.ContainsRune("0123456789abcdef", c) {
+			return false
+		}
+	}
+	return true
+}
+
+func replaceSymlink(link, target string) error {
+	if cur, err := os.Readlink(link); err == nil && cur == target {
+		return nil
+	}
+	_ = os.Remove(link)
+	return os.Symlink(target, link)
+}
+
+// publishHostViews maintains stable host-visible links for a co-located file server.
+func (m *Manager) publishHostViews() error {
+	views := filepath.Join(m.opts.DataDir, "views")
+	macViews := filepath.Join(m.opts.DataDir, "views-mac")
+	if err := os.MkdirAll(views, 0o755); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(macViews, 0o755); err != nil {
+		return err
+	}
+	for _, s := range m.slots {
+		if err := replaceSymlink(filepath.Join(views, s.Name), filepath.Join("..", "slots", s.Name, "pc")); err != nil {
+			return err
+		}
+		if err := replaceSymlink(filepath.Join(macViews, s.Name), filepath.Join("..", "slots", s.Name, "mac")); err != nil {
+			return err
+		}
+	}
+	return replaceSymlink(filepath.Join(views, "_LANDISC"), filepath.Join("..", "control"))
 }
 
 // ensureView returns a cached materialized view, extracting if needed.
@@ -705,4 +777,46 @@ func writeRawView(dir, full string) error {
 	}
 	_, err = im.WriteCookedISO(filepath.Join(raw, "disc.iso"))
 	return err
+}
+
+type hashCacheEntry struct {
+	size  int64
+	mtime time.Time
+	sum   string
+}
+
+var imageHashes sync.Map
+
+// ImageSHA256 returns the SHA-256 of the image currently loaded in a slot.
+// The digest is cached by image size and modification time.
+func (m *Manager) ImageSHA256(slotRef string) (string, error) {
+	st, err := m.Get(slotRef)
+	if err != nil {
+		return "", err
+	}
+	if st.Image == "" {
+		return "", nil
+	}
+	img, full, err := m.lib.Resolve(st.Image)
+	if err != nil {
+		return "", err
+	}
+	if cached, ok := imageHashes.Load(full); ok {
+		e := cached.(hashCacheEntry)
+		if e.size == img.Size && e.mtime.Equal(img.ModTime) {
+			return e.sum, nil
+		}
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	imageHashes.Store(full, hashCacheEntry{size: img.Size, mtime: img.ModTime, sum: sum})
+	return sum, nil
 }

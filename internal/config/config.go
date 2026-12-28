@@ -23,6 +23,7 @@ type Config struct {
 	Telnet  Telnet  `yaml:"telnet"`
 	Control Control `yaml:"control"`
 	ISCSI   ISCSI   `yaml:"iscsi"`
+	Boot    Boot    `yaml:"boot"`
 }
 
 type Server struct {
@@ -93,6 +94,29 @@ type Control struct {
 	StableFor       time.Duration `yaml:"stable_for"`
 }
 
+type Boot struct {
+	InstallSlot    string       `yaml:"install_slot"`
+	HardwareDBPath string       `yaml:"hardware_db_path"`
+	Clients        []BootClient `yaml:"clients"`
+	Lookup         BootLookup   `yaml:"lookup"`
+}
+
+type BootClient struct {
+	MAC              string `yaml:"mac"`
+	Label            string `yaml:"label"`
+	OSFamily         string `yaml:"os_family"`
+	RecommendedImage string `yaml:"recommended_image"`
+}
+
+type BootLookup struct {
+	Enabled    bool          `yaml:"enabled"`
+	SearxngURL string        `yaml:"searxng_url"`
+	LLMURL     string        `yaml:"llm_url"`
+	LLMAPIKey  string        `yaml:"llm_api_key"`
+	LLMModel   string        `yaml:"llm_model"`
+	Timeout    time.Duration `yaml:"timeout"`
+}
+
 // Default returns the default configuration.
 func Default() *Config {
 	return &Config{
@@ -107,6 +131,7 @@ func Default() *Config {
 		Control: Control{AllowGetActions: true, ShareWatch: true, PollInterval: 2 * time.Second,
 			StableFor: 1 * time.Second},
 		ISCSI: ISCSI{Enabled: false, Listen: ":3260", TargetIQN: "iqn.2026-12.productions.crazyp.landisc", EjectDelay: 2 * time.Second},
+		Boot:  Boot{InstallSlot: "install", Lookup: BootLookup{Timeout: 8 * time.Second}},
 	}
 }
 
@@ -181,21 +206,71 @@ func applyEnv(c *Config) error {
 	if err := envBool("LANDISC_TELNET_ENABLED", &c.Telnet.Enabled); err != nil {
 		return err
 	}
+	applyBootEnv(c)
 	return nil
+}
+
+func applyBootEnv(c *Config) {
+	if c.Boot.InstallSlot == "" {
+		c.Boot.InstallSlot = "install"
+	}
+	if c.Boot.Lookup.Timeout <= 0 {
+		c.Boot.Lookup.Timeout = 8 * time.Second
+	}
+	envStr("LANDISC_BOOT_SEARXNG_URL", &c.Boot.Lookup.SearxngURL)
+	envStr("LANDISC_BOOT_LLM_URL", &c.Boot.Lookup.LLMURL)
+	envStr("LANDISC_BOOT_LLM_API_KEY", &c.Boot.Lookup.LLMAPIKey)
+	envStr("LANDISC_BOOT_LLM_MODEL", &c.Boot.Lookup.LLMModel)
+	if os.Getenv("RETRONAS_AI_LOOKUP_ENABLED") == "1" {
+		c.Boot.Lookup.Enabled = true
+		if c.Boot.Lookup.SearxngURL == "" {
+			envStr("RETRONAS_SEARXNG_URL", &c.Boot.Lookup.SearxngURL)
+		}
+		if c.Boot.Lookup.LLMURL == "" {
+			envStr("RETRONAS_LLM_URL", &c.Boot.Lookup.LLMURL)
+		}
+		if c.Boot.Lookup.LLMAPIKey == "" {
+			envStr("RETRONAS_LLM_API_KEY", &c.Boot.Lookup.LLMAPIKey)
+		}
+		if c.Boot.Lookup.LLMModel == "" {
+			envStr("RETRONAS_LLM_MODEL", &c.Boot.Lookup.LLMModel)
+		}
+	}
+	if v, ok := os.LookupEnv("LANDISC_BOOT_LOOKUP_ENABLED"); ok {
+		if b, err := strconv.ParseBool(v); err == nil {
+			c.Boot.Lookup.Enabled = b
+		}
+	}
 }
 
 var slotNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,11}$`)
 
 // SlotNames returns the configured slot names.
 func (c *Config) SlotNames() []string {
+	var names []string
 	if len(c.Slots.Names) > 0 {
-		return append([]string(nil), c.Slots.Names...)
+		names = append([]string(nil), c.Slots.Names...)
+	} else {
+		names = make([]string, 0, c.Slots.Count+1)
+		for i := 1; i <= c.Slots.Count; i++ {
+			names = append(names, "disc"+strconv.Itoa(i))
+		}
 	}
-	names := make([]string, 0, c.Slots.Count)
-	for i := 1; i <= c.Slots.Count; i++ {
-		names = append(names, "disc"+strconv.Itoa(i))
+	install := c.InstallSlot()
+	for _, n := range names {
+		if n == install {
+			return names
+		}
 	}
-	return names
+	return append(names, install)
+}
+
+// InstallSlot returns the dedicated installer slot name.
+func (c *Config) InstallSlot() string {
+	if c.Boot.InstallSlot == "" {
+		return "install"
+	}
+	return c.Boot.InstallSlot
 }
 
 // Validate checks the configuration.
@@ -214,6 +289,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("duplicate slot name %q", n)
 		}
 		seen[n] = true
+	}
+	if c.Boot.InstallSlot != "" && !slotNameRe.MatchString(c.Boot.InstallSlot) {
+		return fmt.Errorf("invalid boot.install_slot %q", c.Boot.InstallSlot)
 	}
 	if c.Slots.CacheMaxBytes <= 0 {
 		return fmt.Errorf("slots.cache_max_bytes must be positive")

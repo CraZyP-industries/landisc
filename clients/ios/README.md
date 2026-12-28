@@ -6,12 +6,14 @@ A native SwiftUI controller for LanDisc (iOS 16 and later). It finds your LanDis
 
 | Path | What it is |
 |---|---|
-| `LanDiscKit/` | Swift package with the models, the async/await `LanDiscAPIClient`, multi-disc and app matching helpers, a bundled app catalog, and XCTest unit tests |
+| `LanDiscKit/` | Swift package with the models, the async/await `LanDiscAPIClient`, the in-memory `DemoLanDiscClient`, multi-disc and app matching helpers, a bundled app catalog, and XCTest unit tests |
 | `LanDisc/` | The SwiftUI app, generated from `LanDisc/project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen) |
 | `LanDisc/Resources/Info.plist` | Includes `NSLocalNetworkUsageDescription`, `NSBonjourServices` (`_landisc._tcp`, `_http._tcp`), and `NSAllowsLocalNetworking` so LAN discovery and plain HTTP on your LAN work |
+| `LanDisc/Resources/PrivacyInfo.xcprivacy` | Privacy manifest: no tracking and no collected data (App Privacy: Data Not Collected). Declares `UserDefaults` use with reason `CA92.1` for the saved server list |
 
 ## Features
 
+- **Demo Mode:** Tap **Try Demo Server** on the Connect screen to use a simulated LanDisc server that runs entirely on the device, with no network calls. It starts with `disc1` loaded with *Myst (USA)*, `disc2` empty, and `install` holding *Windows 98 SE*, plus a sample library (the five *Riven* discs, *Duke Nukem 3D*, *Marathon 2*, *The Oregon Trail II*, and a floppy image that shows the non-optical guard) and sample app catalog entries. A small **Demo Mode** banner stays visible, and **Use Real Server** leaves the demo. This lets anyone, including an App Store reviewer, try every screen without a LanDisc server on their network.
 - **Connect:** Bonjour discovery with `NWBrowser`, manual host/URL entry (defaults to `http` port 8080), optional password (HTTP Basic, checked by the server), and a saved server list in `UserDefaults`. Passwords are stored in the Keychain.
 - **Discs:** One card per slot (`disc1`…`discN`, `install`) with the loaded image, volume label, format badge, and **Swap**, **Next Disc**, and **Eject** buttons. Next Disc follows names like `Riven CD2` or `Monkey4 CD1` and wraps back to disc 1.
 - **Library:** Search by title, label, or path. Filter by CD/DVD, floppy, Mac, or platform folder. Tap an image to open **Load into Slot…**. Pull to refresh, or rescan from the menu.
@@ -63,7 +65,7 @@ xcodebuild -project LanDisc.xcodeproj -scheme LanDisc -destination 'generic/plat
 **Sideload with Xcode (free Apple ID works):**
 
 1. Open `LanDisc.xcodeproj` and select the **LanDisc** target, then **Signing & Capabilities**.
-2. Choose your Team. If the bundle ID `productions.crazyp.landisc.ios` is taken, change it to something unique.
+2. Choose your Team. The bundle ID is `com.crazypindustries.landisc`.
 3. Connect your iPhone, pick it as the run destination, and press Run.
 4. On the phone, trust the developer under **Settings › General › VPN & Device Management**.
 5. The first time the app looks for servers, tap **Allow** for Local Network access. If you said no, turn it back on under **Settings › Privacy & Security › Local Network**.

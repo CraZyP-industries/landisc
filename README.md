@@ -173,6 +173,12 @@ More notes for each client are below.
 
 **MS-DOS (Microsoft Network Client 3.0).** Map a slot with `NET USE E: \\LANDISC\DISC1`, or use the IP address if NetBIOS names do not resolve. Swap discs with the `_LANDISC` share or `LANDISC.BAT`. Games that need a real CD-ROM drive letter can use the `images` share with `SHSUCDHD` and `SHSUCDX`.
 
+#### Known Issue (MS-DOS `NETDRIVE.SYS` CD-ROM)
+
+LanDisc can also serve MS-DOS over the optional mTCP NetDrive server (see [docs/clients.md](docs/clients.md#mtcp-netdrive-virtual-cd-rom-and-floppy-drives)). NetDrive floppy and disk images work cleanly in MS-DOS and FreeDOS. However, the stock closed-source `NETDRIVE.SYS` (tested with the 2026-12-23 release) currently hangs on CD-ROM directory reads (`DIR D:`) because its CD read wait loop runs with CPU interrupts disabled (`IF=0`). The same hang happens against the official mTCP reference server, so it is not caused by LanDisc.
+
+We are reporting this upstream to mTCP. In v0.3.0, MS-DOS users should use SMB (the `_LANDISC` control share) or EtherDFS for CD-ROMs. A tiny clean-room MIT-licensed DOS CD-ROM driver (`LANDRV.SYS`) is planned for v0.4.0.
+
 **Windows 95/98/ME.** Map `\\LANDISC\disc1` to a drive letter. Swap with the HTML 3.2 UI in Internet Explorer, the built-in Telnet client, or the `_LANDISC` share.
 
 **Windows 2000/XP.** Same as Windows 9x. The web UI works in IE 5/6.
@@ -199,6 +205,12 @@ go build ./cmd/landiscd
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 CraZyP Industries LLC.
+
+The MIT License covers the source code only. The LanDisc name, the CraZyP names, and the official logo and app icon artwork are reserved to CraZyP Industries LLC. See [TRADEMARKS.md](TRADEMARKS.md).
+
+### Mobile apps
+
+The source for the iOS controller app in [clients/ios](clients/ios) is MIT open source, and the web UI is free for everyone. The official signed App Store and Google Play builds will be sold as a low-friction, one-time Paid Convenience Build to support LanDisc development. Forks and third-party builds on app stores should use their own name, bundle or package ID, and icon, as described in [TRADEMARKS.md](TRADEMARKS.md).
 
 ## Phase 3: iSCSI CD-ROM
 

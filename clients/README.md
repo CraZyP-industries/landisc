@@ -1,12 +1,15 @@
 # LanDisc Retro Client Controllers
 
-Native lightweight client controllers for MS-DOS, Windows 3.1, and Windows 95/98/ME/2000/XP.
+Native lightweight client controllers for MS-DOS, Windows 3.1, Windows 95/98/ME/2000/XP, Classic Mac OS, modern macOS, and iOS.
 
 | Controller | Directory | Binary | Transport | Toolchain |
 |---|---|---|---|---|
 | **MS-DOS TUI & Launcher** | `clients/dos/` | `LANDISC.EXE` (~33 KB MZ) | `_LANDISC` control share (no TCP/IP needed) | Open Watcom v2 (`wcl -bt=dos`) |
 | **Windows 3.1 Win16 App** | `clients/win16/` | `LANDISC16.EXE` (~33 KB NE) | `_LANDISC` control share (no Winsock needed) | Open Watcom v2 (`wcl -bt=windows` + `wrc`) |
 | **Windows 95/98/2000/XP Tray App** | `clients/win32/` | `LanDiscTray.exe` (PE32 4.00) | HTTP REST API (`/api/v1/`) over Winsock | MinGW-w64 (`i686-w64-mingw32-gcc`) |
+| **Classic Mac OS Controller** | `clients/classic-mac/` | `LanDiscClassic` (68k / PowerPC APPL) | `_LANDISC` control share over AFP or SMB (no Open Transport or MacTCP needed) | Retro68 (CMake/GCC), MPW or CodeWarrior |
+| **macOS Menu Bar Controller** | `clients/macos/` | `LanDisc.app` (macOS 13+) | HTTP REST API (`/api/v1/`) | Swift 5.9+ / Xcode 15+ (SwiftPM or XcodeGen) |
+| **iOS Controller** | `clients/ios/` | `LanDisc.app` (iOS 16+) | HTTP REST API (`/api/v1/`) | XcodeGen + Xcode 15+ |
 
 ---
 
@@ -90,3 +93,31 @@ Compiled strictly for **Windows 95 (WINVER=0x0400, PE subsystem 4.00)** using on
 ```bash
 make -C clients/win32
 ```
+
+---
+
+## 4. Classic Mac OS Controller (clients/classic-mac/)
+
+Native Toolbox application for System 7.5.5 through Mac OS 9.2.2 (68k and PowerPC). It reads and writes the mounted _LANDISC control share with the File Manager, so no Open Transport or MacTCP is needed.
+
+- Slot list, library list, **Load**, **Next Disc**, **Eject**, **Refresh**, **App Launcher**, and **Choose Share**.
+- Startup **Classic Mac Extensions Check** scans System Folder:Extensions: for Foreign File Access, ISO 9660 File Access, High Sierra File Access, Audio CD Access, Apple CD/DVD Driver, UDF Volume Access, and Joliet Volume Access, and shows which are present or missing.
+
+See [classic-mac/README.md](classic-mac/README.md) for Retro68 build steps.
+
+---
+
+## 5. macOS Menu Bar Controller (clients/macos/)
+
+SwiftUI MenuBarExtra app for macOS 13 and later. It reuses clients/ios/LanDiscKit.
+
+- Popover with server status and every slot, with **Swap**, **Next Disc**, **Eject**, and **Mount on this Mac** (hdiutil attach of the raw image, or open the slot share).
+- Library window with search and filters (CD / DVD, Floppy, Apple II / Nibble / Flux, Mac), an Apps one-tap mount tab, and Bonjour plus manual server connect with Keychain passwords.
+
+See [macos/README.md](macos/README.md).
+
+---
+
+## 6. iOS Controller (clients/ios/)
+
+Native SwiftUI app for iOS 16 and later, with Discs, Library, Apps, and Boot & Clients tabs, Keychain auth, and Bonjour discovery. See [ios/README.md](ios/README.md).

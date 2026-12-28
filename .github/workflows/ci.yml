@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install test tools
+        run: sudo apt-get update && sudo apt-get install -y genisoimage samba-common-bin
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -race -count=1 ./...
+      - name: Build linux/amd64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./cmd/landiscd
+      - name: Build linux/arm64
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build ./cmd/landiscd
+      - name: Check generated smb.conf
+        run: |
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o landiscd ./cmd/landiscd
+          LANDISC_SERVER_DATA_DIR=/tmp/landisc LANDISC_LIBRARY_PATH=/tmp ./landiscd smbconf > /tmp/smb.conf
+          testparm -s /tmp/smb.conf

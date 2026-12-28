@@ -13,6 +13,7 @@ import (
 
 	"github.com/CraZyP-industries/landisc/internal/appledouble"
 	"github.com/CraZyP-industries/landisc/internal/cue"
+	"github.com/CraZyP-industries/landisc/internal/dmg"
 	"github.com/CraZyP-industries/landisc/internal/hfs"
 	"github.com/CraZyP-industries/landisc/internal/iso9660"
 	"github.com/CraZyP-industries/landisc/internal/udf"
@@ -92,6 +93,13 @@ func Open(path string) (*Image, error) {
 		if m := cr.Mode(); m != "mode1/2048" && m != "mode2/2048" {
 			im.rawMode = m
 		}
+	} else if dmg.IsDMG(path) {
+		dr, err := dmg.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		im.closers = append(im.closers, dr)
+		im.ra = dr
 	} else {
 		f, err := os.Open(path)
 		if err != nil {

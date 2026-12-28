@@ -60,6 +60,14 @@ type Server struct {
 	mu   sync.Mutex
 	gens map[string]uint64
 	seen map[string]map[string]uint64 // connection -> slot -> generation
+	gaps map[string]*gapState
+}
+
+type gapState struct {
+	gen   uint64
+	until time.Time
+	timer *time.Timer
+	known bool
 }
 
 func (s *Server) log() *slog.Logger {
@@ -91,6 +99,7 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	s.log().Info("iscsi listening", "addr", ln.Addr().String())
 	go func() {
 		<-ctx.Done()
+		s.stopGaps()
 		ln.Close()
 	}()
 	for {
@@ -296,10 +305,70 @@ func (cn *conn) logout(h []byte) error {
 func (cn *conn) current() (Slot, bool) {
 	for _, sl := range cn.s.Slots() {
 		if strings.EqualFold(sl.Name, cn.slot) {
+			cn.s.noteGeneration(sl)
 			return sl, true
 		}
 	}
 	return Slot{}, false
+}
+
+func (s *Server) noteGeneration(sl Slot) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gaps == nil {
+		s.gaps = map[string]*gapState{}
+	}
+	g := s.gaps[sl.Name]
+	if g == nil {
+		s.gaps[sl.Name] = &gapState{gen: sl.Generation, known: true}
+		return
+	}
+	if g.gen == sl.Generation {
+		return
+	}
+	if g.timer != nil {
+		g.timer.Stop()
+		g.timer = nil
+	}
+	g.gen = sl.Generation
+	if s.EjectDelay > 0 {
+		g.until = time.Now().Add(s.EjectDelay)
+		name := sl.Name
+		g.timer = time.AfterFunc(s.EjectDelay, func() {
+			s.mu.Lock()
+			if cur := s.gaps[name]; cur != nil && cur.gen == sl.Generation {
+				cur.timer = nil
+			}
+			s.mu.Unlock()
+		})
+	} else {
+		g.until = time.Time{}
+	}
+}
+
+func (s *Server) inGap(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g := s.gaps[name]
+	if g == nil || g.until.IsZero() {
+		return false
+	}
+	if time.Now().Before(g.until) {
+		return true
+	}
+	g.until = time.Time{}
+	return false
+}
+
+func (s *Server) stopGaps() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, g := range s.gaps {
+		if g.timer != nil {
+			g.timer.Stop()
+			g.timer = nil
+		}
+	}
 }
 
 func (cn *conn) scsi(h, data []byte) error {
@@ -412,7 +481,7 @@ func (cn *conn) scsi(h, data []byte) error {
 
 func (cn *conn) mediumReady() bool {
 	sl, ok := cn.current()
-	if !ok || !sl.Loaded || sl.ISOPath == "" {
+	if !ok || !sl.Loaded || sl.ISOPath == "" || cn.s.inGap(sl.Name) {
 		return false
 	}
 	st, err := os.Stat(sl.ISOPath)
@@ -442,6 +511,9 @@ func (cn *conn) peekMediaChanged() bool {
 func (cn *conn) mediaChangedMode(consume bool) bool {
 	sl, ok := cn.current()
 	if !ok {
+		return false
+	}
+	if cn.s.inGap(sl.Name) {
 		return false
 	}
 	cn.s.mu.Lock()

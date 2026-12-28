@@ -14,16 +14,17 @@ import (
 
 // Config is the full landisc.yaml schema.
 type Config struct {
-	Server  Server  `yaml:"server"`
-	Library Library `yaml:"library"`
-	Slots   Slots   `yaml:"slots"`
-	Views   Views   `yaml:"views"`
-	SMB     SMB     `yaml:"smb"`
-	HTTP    HTTP    `yaml:"http"`
-	Telnet  Telnet  `yaml:"telnet"`
-	Control Control `yaml:"control"`
-	ISCSI   ISCSI   `yaml:"iscsi"`
-	Boot    Boot    `yaml:"boot"`
+	Server   Server   `yaml:"server"`
+	Library  Library  `yaml:"library"`
+	Slots    Slots    `yaml:"slots"`
+	Views    Views    `yaml:"views"`
+	SMB      SMB      `yaml:"smb"`
+	HTTP     HTTP     `yaml:"http"`
+	Telnet   Telnet   `yaml:"telnet"`
+	Control  Control  `yaml:"control"`
+	ISCSI    ISCSI    `yaml:"iscsi"`
+	NetDrive NetDrive `yaml:"netdrive"`
+	Boot     Boot     `yaml:"boot"`
 }
 
 type Server struct {
@@ -86,6 +87,12 @@ type ISCSI struct {
 	EjectDelay time.Duration `yaml:"eject_delay"`
 }
 
+// NetDrive configures the optional mTCP NetDrive UDP server for DOS and Windows 3.1.
+type NetDrive struct {
+	Enabled bool   `yaml:"enabled"`
+	Listen  string `yaml:"listen"`
+}
+
 type Control struct {
 	AllowGetActions bool          `yaml:"allow_get_actions"`
 	Password        string        `yaml:"password"`
@@ -130,8 +137,9 @@ func Default() *Config {
 		Telnet: Telnet{Enabled: true, Listen: ":2323", IdleTimeout: 10 * time.Minute, MaxSessions: 8},
 		Control: Control{AllowGetActions: true, ShareWatch: true, PollInterval: 2 * time.Second,
 			StableFor: 1 * time.Second},
-		ISCSI: ISCSI{Enabled: false, Listen: ":3260", TargetIQN: "iqn.2026-12.productions.crazyp.landisc", EjectDelay: 2 * time.Second},
-		Boot:  Boot{InstallSlot: "install", Lookup: BootLookup{Timeout: 8 * time.Second}},
+		ISCSI:    ISCSI{Enabled: false, Listen: ":3260", TargetIQN: "iqn.2026-12.productions.crazyp.landisc", EjectDelay: 2 * time.Second},
+		Boot:     Boot{InstallSlot: "install", Lookup: BootLookup{Timeout: 8 * time.Second}},
+		NetDrive: NetDrive{Enabled: false, Listen: ":2002"},
 	}
 }
 
@@ -206,6 +214,10 @@ func applyEnv(c *Config) error {
 	if err := envBool("LANDISC_TELNET_ENABLED", &c.Telnet.Enabled); err != nil {
 		return err
 	}
+	if err := envBool("LANDISC_NETDRIVE_ENABLED", &c.NetDrive.Enabled); err != nil {
+		return err
+	}
+	envStr("LANDISC_NETDRIVE_LISTEN", &c.NetDrive.Listen)
 	applyBootEnv(c)
 	return nil
 }
@@ -295,6 +307,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Slots.CacheMaxBytes <= 0 {
 		return fmt.Errorf("slots.cache_max_bytes must be positive")
+	}
+	if c.NetDrive.Listen == "" {
+		c.NetDrive.Listen = ":2002"
 	}
 	if c.Server.DataDir == "" || c.Library.Path == "" {
 		return fmt.Errorf("server.data_dir and library.path are required")

@@ -24,6 +24,8 @@ services:
     #   - "138:138/udp"
     #   - "8080:8080"
     #   - "2323:2323"
+    #   - "3260:3260"       # optional iSCSI CD-ROM target
+    #   - "2002:2002/udp"   # optional mTCP NetDrive server (netdrive.enabled: true)
 
   # Optional Classic Mac OS / macOS AFP server. Not started by default.
   # Start with: docker compose --profile afp pull && docker compose --profile afp up -d

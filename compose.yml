@@ -1,6 +1,11 @@
 services:
   landisc:
-    image: ghcr.io/crazyp-industries/landisc:latest
+    # Prebuilt multi-arch image (linux/amd64, linux/arm64) from GHCR.
+    #   docker compose pull && docker compose up -d   uses the published image
+    #   docker compose up --build                     builds from this checkout
+    # Pin or override the tag with LANDISC_IMAGE, for example
+    #   LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.2.0
+    image: ${LANDISC_IMAGE:-ghcr.io/crazyp-industries/landisc:0.2}
     build: .
     container_name: landisc
     restart: unless-stopped
@@ -21,10 +26,12 @@ services:
     #   - "2323:2323"
 
   # Optional Classic Mac OS / macOS AFP server. Not started by default.
-  # Start with: docker compose --profile afp up -d
+  # Start with: docker compose --profile afp pull && docker compose --profile afp up -d
+  # Build it locally with: docker compose --profile afp up -d --build
   landisc-afp:
     profiles: ["afp"]
-    image: ghcr.io/crazyp-industries/landisc-afp:latest
+    image: ${LANDISC_AFP_IMAGE:-ghcr.io/crazyp-industries/landisc-afp:0.2}
+    # The Dockerfile copies docker/netatalk/afp.conf, so the build context is the repo root.
     build:
       context: .
       dockerfile: docker/netatalk/Dockerfile

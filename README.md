@@ -1,14 +1,19 @@
 # LanDisc
 
+[![CI](https://github.com/CraZyP-industries/landisc/actions/workflows/ci.yml/badge.svg)](https://github.com/CraZyP-industries/landisc/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/CraZyP-industries/landisc)](https://github.com/CraZyP-industries/landisc/releases/latest)
+
 Open-source multi-ISO network CD-ROM server for MS-DOS, Windows, Classic Mac OS, and modern macOS with client-side hot-swapping.
 
 LanDisc turns a folder of disc images into a virtual multi-disc changer. It has eight slots by default (`disc1` to `disc8`), and each slot can hold a different ISO at the same time. Clients see each slot as a normal network folder. You can swap, load, or eject the disc in any slot from the client itself, even from plain MS-DOS.
 
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and Classic Mac HFS/HFS+ images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
 
-> Status: Phase 2. Adds UDF, BIN/CUE, Classic Mac HFS/HFS+ with resource forks (AppleDouble), an optional Netatalk AFP sidecar, and a modern web UI. Phase 3 adds an optional userspace iSCSI CD-ROM target, one CD LUN per slot. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> Status: [v0.2.0](https://github.com/CraZyP-industries/landisc/releases/tag/v0.2.0). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.2` tag follows the latest 0.2.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Quickstart (Docker)
+## Quick start
+
+Run LanDisc in about 60 seconds with the prebuilt images:
 
 ```sh
 git clone https://github.com/CraZyP-industries/landisc.git
@@ -16,14 +21,18 @@ cd landisc
 mkdir -p isos cache
 cp examples/landisc.yaml landisc.yaml
 cp /path/to/your/*.iso isos/        # subfolders such as isos/dos/ are fine
-docker compose up -d --build
+docker compose pull && docker compose up -d
 ```
 
 Then open `http://<server>:8080/` and map `\\<server>\disc1` from a client.
 
+- **Classic Mac OS over AFP:** add the optional Netatalk sidecar with `docker compose --profile afp pull && docker compose --profile afp up -d`.
+- **Build from source instead:** use `docker compose up --build` (add `--profile afp` to build the sidecar too).
+- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.2.0`.
+
 Host networking is the default in `compose.yml` because DOS and Windows 9x find `\\LANDISC` by NetBIOS broadcast, which does not cross a Docker bridge. If you use bridge networking, connect by IP address instead.
 
-## Quickstart (binary)
+## Quick start (binary)
 
 ```sh
 go build -o landiscd ./cmd/landiscd
@@ -130,7 +139,7 @@ Set `views.mac_appledouble: false` to skip the sidecars. You can browse the view
 The Netatalk sidecar serves the Mac views over AFP (TCP port 548). It is behind the `afp` Compose profile, so the default `docker compose up` stays lean.
 
 ```sh
-docker compose --profile afp up -d --build
+docker compose --profile afp pull && docker compose --profile afp up -d
 ```
 
 Then on Mac OS 8.1 to 9.2.2: Chooser, AppleShare, "Server IP Address", and connect as Guest. Open the `LanDisc Mac` volume; each slot is a folder `<slot>/mac`. Mac OS 7.5 to 8.0 needs AppleShare Client 3.7 or later with Open Transport for AFP over TCP. AppleTalk-only System 7 setups need the RetroNAS bridge.
@@ -145,6 +154,18 @@ The sidecar config is [docker/netatalk/afp.conf](docker/netatalk/afp.conf) (`app
 | `/app/` and `/ui/` | Modern HTML5 UI | Current browsers |
 
 The modern UI has slot cards with Load/Eject, library search, platform and format filters, format and platform badges, disc details, view-cache status, and live updates over Server-Sent Events (`/api/v1/events`). It is embedded in the binary and loads nothing from the internet, so it works on an offline LAN.
+
+## Client quick-start
+
+| Client | Connect | Swap discs | Details |
+|---|---|---|---|
+| MS-DOS | `NET USE E: \\LANDISC\DISC1` (Microsoft Network Client 3.0) | `_LANDISC` control share or `LANDISC.BAT` | [docs/clients.md](docs/clients.md#ms-dos) |
+| Windows 95/98/ME | Map `\\LANDISC\disc1` over SMB1 | HTML 3.2 UI in Internet Explorer, Telnet, or `_LANDISC` | [docs/clients.md](docs/clients.md#windows-9x) |
+| Windows XP | Map `\\LANDISC\disc1`; optional iSCSI CD-ROM LUN | Web UI, Telnet, or `_LANDISC` | [docs/clients.md](docs/clients.md#windows-xp-and-later) |
+| Classic Mac OS (System 7 to OS 9) | AFP sidecar: `docker compose --profile afp up -d`, then Chooser, AppleShare | HTML 3.2 UI or `/boot/mac` for installers | [docs/clients.md](docs/clients.md#classic-mac-os) |
+| Modern macOS / Linux | Finder `smb://<server>/disc1`, or `smbclient` on Linux | Modern UI at `/app/` or the REST API | [docs/clients.md](docs/clients.md#modern-macos) |
+
+More notes for each client are below.
 
 ## Client guides
 
@@ -199,6 +220,14 @@ LanDisc reads `.dmg` UDIF images, including zlib-compressed UDZO and bzip2-compr
 
 When `iscsi.eject_delay` is greater than zero, a swap or eject leaves the CD-ROM LUN without medium for that duration. After the delay, the new disc becomes ready and the next command reports a medium change.
 
-## Network boot
+## Network Boot & Hardware Recommender
 
-LanDisc adds an `install` slot next to the disc slots. iPXE clients can open `/boot/landisc.ipxe`, and Classic Mac browsers can open `/boot/mac`. The hardware catalog recommends an installer from the machine manufacturer and product. See [docs/clients.md](docs/clients.md).
+LanDisc adds a dedicated `install` slot next to the disc slots, so a network-booted machine can load an installer without disturbing the other discs.
+
+- **iPXE:** `/boot/landisc.ipxe` shows the detected machine, highlights a recommended installer when the library has matching media, lists loaded slots, and can load a library image into `install`. RetroNAS can chainload it from its PXE menu.
+- **Classic Mac OS:** `/boot/mac` is an HTML 3.2 picker that groups installers by era (68k, PowerPC OS 8/9, PowerPC OS X, and Intel).
+- **Boot & Clients tab:** the modern Web UI at `/app/` has a **Boot & Clients** tab with the boot links, machines LanDisc has seen (keyed by MAC address), pinning a label, OS family, or recommended installer per client, adding a client by MAC, and a searchable hardware catalog.
+- **Hardware catalog:** an embedded catalog of 51 machines recommends an installer from the manufacturer and product. You can merge your own entries with `boot.hardware_db_path`.
+- **Optional live lookup:** off by default. If enabled, unknown machines can be identified through SearXNG and an OpenAI-compatible endpoint (LiteLLM), including the shared RetroNAS settings in `/etc/retronas/ai-lookup.env`. Never commit API keys.
+
+See [docs/clients.md](docs/clients.md) for the RetroNAS chainload entry, `/boot/mac`, and lookup settings.

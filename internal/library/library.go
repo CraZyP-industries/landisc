@@ -40,7 +40,7 @@ func New(root string) *Library { return &Library{root: root} }
 
 func (l *Library) Root() string { return l.root }
 
-var imageExt = map[string]bool{".iso": true, ".img": true, ".toast": true, ".bin": true, ".cue": true}
+var imageExt = map[string]bool{".iso": true, ".img": true, ".toast": true, ".bin": true, ".cue": true, ".dmg": true}
 
 // Rescan walks the library tree. A .cue sheet is indexed as one image; the
 // .bin/.iso files it references are not listed separately. A .bin without a

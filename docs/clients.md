@@ -12,11 +12,11 @@ Map `\\LANDISC\disc1` over SMB1. If the name does not resolve, connect by IP and
 
 ## Windows XP and later
 
-SMB2/3 guest access may need the insecure guest policy. For a real CD-ROM drive, enable the optional iSCSI target and connect with the Microsoft iSCSI Initiator to `iqn.2026-12.productions.crazyp.landisc:disc1`. Each slot is a CD-ROM LUN. A swap reports a medium change.
+SMB2/3 guest access may need the insecure guest policy. For a real CD-ROM drive, enable the optional iSCSI target and connect with the Microsoft iSCSI Initiator to `iqn.2026-12.productions.crazyp.landisc:disc1`. Each slot is a CD-ROM LUN. A swap reports a medium change. When `iscsi.eject_delay` is greater than zero, the LUN reports medium not present for that time, then reports the new disc as ready.
 
 ## Classic Mac OS
 
-Start the optional Netatalk sidecar (`docker compose --profile afp up -d`) and mount the `landisc mac` volume over AFP on TCP 548. Mac views include AppleDouble `._*` sidecars with resource forks and Finder Type/Creator codes.
+Start the optional Netatalk sidecar (`docker compose --profile afp up -d`) and mount the `landisc mac` volume over AFP on TCP 548. Mac views include AppleDouble `._*` sidecars with resource forks and Finder Type/Creator codes. `.dmg` images are supported, including compressed UDZO and UDBZ files.
 
 ## Modern macOS
 

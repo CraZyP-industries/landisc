@@ -190,3 +190,11 @@ iscsi:
 Each slot is a CD-ROM target named `iqn.2026-12.productions.crazyp.landisc:disc1` and so on. The LUN serves `slots/<slot>/raw/disc.iso` (2048-byte sectors). A swap or eject reports UNIT ATTENTION so the initiator can notice the new disc. See [docs/clients.md](docs/clients.md).
 
 `dos/LANDISC.C` is an optional DOS client sketch that prints an HTTP `/do` request. It is not required.
+
+## UDIF disk images
+
+LanDisc reads `.dmg` UDIF images, including zlib-compressed UDZO and bzip2-compressed UDBZ files. GPT and Apple Partition Map wrappers are followed to the HFS or HFS+ volume. LZFSE and ADC compressed images return an unsupported-codec error.
+
+## iSCSI eject delay
+
+When `iscsi.eject_delay` is greater than zero, a swap or eject leaves the CD-ROM LUN without medium for that duration. After the delay, the new disc becomes ready and the next command reports a medium change.

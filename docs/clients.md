@@ -24,7 +24,9 @@ LH C:\LANDISC\NE2000.COM 0x60 9 0x300
 LH C:\LANDISC\SHSUCDX.COM /D:LANDISC1 /L:D
 ```
 
-Use the packet driver that matches the network card. For an AMD PCnet card, `PCNTPK.COM INT=0x60` works in place of `NE2000.COM`. Load the packet driver in `AUTOEXEC.BAT`, after `LANDRV.SYS`. The driver binds to it on the first disc access.
+Use the packet driver that matches the network card. For an AMD PCnet card, `PCNTPK.COM INT=0x60` works in place of `NE2000.COM`. Load the packet driver in `AUTOEXEC.BAT`, after `LANDRV.SYS`. The driver binds to it on the first disc access. For a Novell NetWare ODI stack, load `LSL.COM`, the ODI MLID (with `FRAME ETHERNET_II` in `NET.CFG`), and `ODIPKT.COM 0 96` before `MSCDEX`/`SHSUCDX`.
+
+`LANDRV.SYS` is verified live in QEMU on FreeDOS 1.3 (`SHSUCDX`), MS-DOS 5.0 and 6.22 (`MSCDEX` 2.23), IBM PC DOS 2000, Caldera DR-DOS 7.03 (`NWCDEX`), Windows 3.1, Windows for Workgroups 3.11 (including 32-bit file access), Windows 98 SE real-mode DOS 7.1 (`MSCDEX` 2.25), and the NetWare ODI + `ODIPKT` stack. See [drivers/dos/landrv/README.md](../drivers/dos/landrv/README.md#compatibility-matrix) for the full table.
 
 Replace the example addresses with your server and DOS machine addresses. `/S:` is the LanDisc server. `/L:` is this DOS machine. `/M:` is the slot name.
 

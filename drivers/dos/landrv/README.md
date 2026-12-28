@@ -84,38 +84,35 @@ FREEDOS_IMG=/path/to/freedos-boot.img \
 
 ## Compatibility matrix
 
-Live results are from FreeDOS 1.3 in QEMU with `SHSUCDX 3.08`, `HIMEMX`, and `JEMM386` (`DEVICEHIGH`).
+Live QEMU runs verify boot, `LANDISC DRIVE`, reading a root file (`D:\ALPHA.TXT`), reading a 300-line / 10-sector subdirectory file (`D:\SUBDIR\MULTI.TXT`), live server-side hot-swap to `BETA.ISO`, re-reading the multi-sector subdirectory file after hot-swap, and (on DOS runs) `LANDISC DETACH` + `LANDISC ATTACH`.
 
 | System / extender | Result | Notes |
 |---|---|---|
-| FreeDOS 1.3 + NE2000 (`ne2k_isa` + `NE2000.COM`) + `SHSUCDX 3.08` | Passed | All checks passed, including both multi-sector subdirectory reads. `LANDRV.SYS` resident size 6,160 bytes, 0 KB conventional under `DEVICEHIGH`. |
-| FreeDOS 1.3 + AMD PCnet (`pcnet` + `PCNTPK.COM` 3.10) + `SHSUCDX 3.08` | Passed | Same checks passed, including both multi-sector subdirectory reads. |
+| FreeDOS 1.3 + NE2000 (`ne2k_isa` + `NE2000.COM`) + `SHSUCDX 3.08` | Passed | All 9 `test-qemu.sh` checks passed, including both multi-sector subdirectory reads. `LANDRV.SYS` resident size 6,160 bytes, 0 KB conventional under `DEVICEHIGH`. |
+| FreeDOS 1.3 + AMD PCnet (`pcnet` + `PCNTPK.COM` 3.10) + `SHSUCDX 3.08` | Passed | Same 9 checks passed, including both multi-sector subdirectory reads. |
 | `JEMM386` / `DEVICEHIGH` | Passed | `MEM /C` showed `LANDRV` in upper memory with 0 KB conventional. |
 | LanDisc v0.3.0 server (`op 9` rejected) | Passed | Driver fell back to the probe read, and a hot-swap still refreshed. |
-| MS-DOS 6.22 + Microsoft `MSCDEX` 2.23 | Not tested | No live run. See the audit notes below. |
-| MS-DOS 5.0 + Microsoft `MSCDEX` 2.21 | Not tested – no image | No image was available for a live run. |
-| PC DOS 7 / PC DOS 2000 | Not tested – no image | No image was available for a live run. |
-| DR-DOS / Novell DOS 7 + `NWCDEX` | Not tested – no image | No image was available for a live run. |
-| Windows 3.1, 386 enhanced mode | Not tested | No installed Windows 3.1 image was available for a live run. See the audit notes below. |
-| Windows for Workgroups 3.11, 386 enhanced mode | Not tested | Install floppies exist in the archive, but they could not be copied for a live run. 32-bit file access was not tested. |
-| Windows 95, real-mode boot then MS-DOS compatibility mode | Not tested – no image | No image was available for a live run. |
-| Windows 98, real-mode boot then MS-DOS compatibility mode | Not tested | A Windows 98 SE install ISO exists in the archive, but it could not be copied for a live run. |
-| NetWare DOS client stack (`LSL` + ODI MLID + `ODIPKT`) | Not tested | Not run. `ODIPKT` was not available for a live run. |
+| MS-DOS 6.22 + Microsoft `MSCDEX` 2.23 | Passed | Live QEMU run passed: boot, `LANDISC DRIVE`, root and 300-line multi-sector subdir reads, hot-swap to `BETA.ISO`, and `DETACH`/`ATTACH`. |
+| MS-DOS 5.0 + Microsoft `MSCDEX` 2.23 | Passed | Live QEMU run passed all checks using `MSCDEX` 2.23 (MS-DOS 5.0 retail floppies do not bundle `MSCDEX` 2.21). |
+| IBM PC DOS 2000 (PC DOS 7.0 Rev 1) + `MSCDEX` 2.23 | Passed | Live QEMU run passed all checks, including multi-sector subdir reads, hot-swap, and `DETACH`/`ATTACH`. |
+| Caldera DR-DOS 7.03 + `NWCDEX` | Passed | Live QEMU run passed all checks with DR-DOS 7.03's bundled `NWCDEX.EXE`, including hot-swap and `DETACH`/`ATTACH`. |
+| Windows 3.1 (386 enhanced mode) on MS-DOS 6.22 + `MSCDEX` 2.23 | Passed | Live QEMU run inside Windows 3.1 (`WIN /3`, `windir=C:\WINDOWS` verified): root read, exact SHA-256 on 10-sector subdir file, live hot-swap, and post-swap SHA-256 all passed. |
+| Windows for Workgroups 3.11 (386 enhanced mode, standard) | Passed | Live QEMU run inside WfW 3.11 (`WIN /3`): root read, exact SHA-256 on 10-sector subdir file, live hot-swap, and post-swap SHA-256 all passed. |
+| Windows for Workgroups 3.11 (386 enhanced mode + 32-bit file access) | Passed | Live QEMU run with `IFSHLP.SYS`, `VFAT.386`, `VCACHE.386`, `IFSMGR.386`, and `VSHARE.386` enabled: exact SHA-256 before and after live hot-swap. |
+| Windows 98 SE real-mode DOS 7.1 (`4.10.2222`) + `MSCDEX` 2.25 | Passed (real-mode) | Live QEMU run on the Win98 SE boot environment passed all DOS checks. Full Windows 98 SE GUI was not tested (OEM Setup requires a Windows product key). |
+| Windows 95 OSR2, GUI (MS-DOS compatibility mode) | Not tested – product key required | Unattended `MSBATCH.INF` Setup reached the OEM Certificate of Authenticity prompt and stopped because no product key is supplied in automated tests. |
+| NetWare DOS client stack (`LSL` + ODI `NE2000.COM` + `ODIPKT` 3.0) | Passed | Live QEMU run on MS-DOS 6.22 + `MSCDEX` 2.23 over `LSL.COM`, Novell ODI `NE2000.COM` (`FRAME ETHERNET_II`), and `ODIPKT.COM 0 96` passed all checks. |
 
-## MSCDEX 2.2x and Windows 3.1 audit
+## MSCDEX 2.2x and Windows 3.x notes
 
-No live MS-DOS, `MSCDEX`, Windows 3.1, or Windows for Workgroups 3.11 run was done. `landrv.asm` was checked against the Microsoft CD-ROM device driver interface used by `MSCDEX` 2.2x:
+`landrv.asm` was checked against the Microsoft CD-ROM device driver interface used by `MSCDEX` 2.2x and verified live on MS-DOS 5.0/6.22, PC DOS 2000, DR-DOS 7.03 (`NWCDEX`), Windows 3.1, and Windows for Workgroups 3.11 (with and without 32-bit file access):
 
 - The device header is a character device with IOCTL and OPEN/CLOSE (`0xC800`). `INIT` returns the resident break address.
-- `OPEN` and `CLOSE` keep a reference count. `CLOSE` does not go below zero.
+- `OPEN` and `CLOSE` keep a reference count; `CLOSE` does not go below zero.
 - `INPUT FLUSH` (7), Read Long Prefetch (130), and Seek (131) return success.
-- IOCTL Input supports the functions a data CD-ROM redirector needs: device header address (0), head location (1), device status (6), sector size (7), volume size (8), and media changed (9). Audio IOCTL functions return unknown command, which the driver spec allows when the function is not supported.
-- IOCTL Output supports eject (0), door lock (1), reset (2), and close tray (5).
-- Read Long (`cmd 128`) copies cooked 2048-byte sectors. The destination pointer is normalized before each 1024-byte copy, so a transfer that crosses a 64 KB boundary does not wrap inside the segment. Raw 2352-byte reads are deferred and return unknown command.
-- A nested driver call is rejected with "Drive not ready". `MSCDEX` serializes requests, and Windows 3.1 enhanced mode uses `LANMAN10.386` only with `MSCDEX` versions before 2.2. The strategy routine still stores one request pointer, which is the normal DOS device-driver pattern.
-- Packet driver receive callbacks run from the NIC interrupt. The wait loops keep interrupts enabled and use BIOS tick timeouts.
-
-No edge-case bug was found in that audit, so `landrv.asm` was not changed. Real MS-DOS with `MSCDEX` 2.2x, Windows 3.1, and Windows for Workgroups 3.11 still need hardware or image testing.
+- IOCTL Input supports device header address (0), head location (1), device status (6), sector size (7), volume size (8), and media changed (9). IOCTL Output supports eject (0), door lock (1), reset (2), and close tray (5).
+- Read Long (`cmd 128`) copies cooked 2048-byte sectors and normalizes the destination pointer before each 1024-byte copy so transfers crossing a 64 KB boundary do not wrap. Raw 2352-byte reads are deferred and return unknown command.
+- Live MS-DOS testing caught one controller bug in `clients/dos/landisc.c` (not in `landrv.asm`): `LANDISC.EXE` scanned `Z:\` down to `D:\` for the SMB control share before dispatching `DRIVE`/`ATTACH`/`DETACH`/`REFRESH`, which triggered MS-DOS `INT 24h` ("Abort, Retry, Fail?") when running `LANDISC ATTACH` after `LANDISC DETACH`. `LANDISC.EXE` now dispatches the `LANDRV.SYS` IOCTL commands before scanning drive letters.
 
 ## License
 

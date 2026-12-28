@@ -749,32 +749,34 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (argi < argc) {
+        if (stricmp(argv[argi], "/?") == 0 || stricmp(argv[argi], "-h") == 0 || stricmp(argv[argi], "HELP") == 0) {
+            usage();
+            return 0;
+        }
+        if (stricmp(argv[argi], "CHECK") == 0) {
+            print_driver_report_stdout();
+            return 0;
+        }
+        if (stricmp(argv[argi], "DRIVE") == 0) {
+            return cmd_landrv_drive();
+        }
+        if (stricmp(argv[argi], "ATTACH") == 0) {
+            if (argi + 1 >= argc) { usage(); return 1; }
+            return cmd_landrv_attach(argv[argi + 1]);
+        }
+        if (stricmp(argv[argi], "DETACH") == 0) {
+            return cmd_landrv_detach();
+        }
+        if (stricmp(argv[argi], "REFRESH") == 0) {
+            return cmd_landrv_refresh();
+        }
+    }
+
     find_control_dir(explicit_dir);
 
     if (argi >= argc) {
         return run_tui();
-    }
-
-    if (stricmp(argv[argi], "/?") == 0 || stricmp(argv[argi], "-h") == 0 || stricmp(argv[argi], "HELP") == 0) {
-        usage();
-        return 0;
-    }
-    if (stricmp(argv[argi], "CHECK") == 0) {
-        print_driver_report_stdout();
-        return 0;
-    }
-    if (stricmp(argv[argi], "DRIVE") == 0) {
-        return cmd_landrv_drive();
-    }
-    if (stricmp(argv[argi], "ATTACH") == 0) {
-        if (argi + 1 >= argc) { usage(); return 1; }
-        return cmd_landrv_attach(argv[argi + 1]);
-    }
-    if (stricmp(argv[argi], "DETACH") == 0) {
-        return cmd_landrv_detach();
-    }
-    if (stricmp(argv[argi], "REFRESH") == 0) {
-        return cmd_landrv_refresh();
     }
     if (stricmp(argv[argi], "STATUS") == 0) {
         int i;

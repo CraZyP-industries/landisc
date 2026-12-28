@@ -76,6 +76,17 @@ type session struct {
 	lastSeen   time.Time
 }
 
+// clientIP returns the sender's IP address without the UDP source port.
+func clientIP(from *net.UDPAddr) string {
+	if from == nil || from.IP == nil {
+		return ""
+	}
+	if ip := from.IP.To16(); ip != nil {
+		return ip.String()
+	}
+	return from.IP.String()
+}
+
 func (s *Server) log() *slog.Logger {
 	if s.Log != nil {
 		return s.Log
@@ -209,7 +220,11 @@ func (s *Server) handle(from *net.UDPAddr, pkt []byte) [][]byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sess := s.sessions[h.Session]
-	if sess == nil || sess.client != from.String() {
+	// Match the client IP, not IP:port. NETDRIVE.EXE opens each drive session
+	// from its own ephemeral UDP port, but the resident NETDRIVE.SYS driver
+	// sends reads and disconnects for every drive from one shared port.
+	// Replies still go back to from, the address that sent this packet.
+	if sess == nil || sess.client != clientIP(from) {
 		if h.Op == opDisconnect {
 			// Unknown session: tell the client, it cleans up anyway.
 			return [][]byte{fail(h, "no such session")}
@@ -265,7 +280,7 @@ func (s *Server) handleConnect(from *net.UDPAddr, h header, pkt []byte) [][]byte
 	if err != nil {
 		return [][]byte{fail(h, "bad connect request")}
 	}
-	key := from.String()
+	key := from.String() // connect retries come from the same NETDRIVE.EXE port
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.connects[key]; c != nil && c.seq == h.Sequence {
@@ -322,7 +337,7 @@ func (s *Server) handleConnect(from *net.UDPAddr, h header, pkt []byte) [][]byte
 		return [][]byte{resp}
 	}
 	sess := &session{
-		id: id, client: key, version: h.Version, clientType: clientType, blockSize: block,
+		id: id, client: clientIP(from), version: h.Version, clientType: clientType, blockSize: block,
 		name: req.Image, slot: src.slot, path: src.path, generation: src.generation,
 		file: f, size: st.Size(), lastSeq: h.Sequence, haveSeq: true, lastSeen: time.Now(),
 	}

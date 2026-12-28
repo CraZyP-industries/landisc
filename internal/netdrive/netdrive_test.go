@@ -480,3 +480,97 @@ func TestSlotHotSwapReconnect(t *testing.T) {
 		t.Fatal("read after eject should fail")
 	}
 }
+
+// TestSessionAcceptsSharedDriverPort covers real mTCP behavior: NETDRIVE.EXE
+// opens each drive from its own ephemeral UDP port, while resident NETDRIVE.SYS
+// sends reads and disconnects for every drive from one shared port.
+func TestSessionAcceptsSharedDriverPort(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "lib")
+	makeFloppy(t, filepath.Join(lib, "boot.img"), 64)
+	iso := filepath.Join(dir, "slots", "disc1", "raw", "disc.iso")
+	if err := os.MkdirAll(filepath.Dir(iso), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	img := makeISO(t, iso, 40)
+	ts := &testSlots{slots: []Slot{{Name: "disc1", Path: iso, Generation: 1, Loaded: true}}}
+	srv := &Server{LibraryRoot: lib, Slots: ts.list}
+	driver := startServer(t, srv) // shared NETDRIVE.SYS port
+
+	exe, err := net.DialUDP("udp", nil, srv.Addr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer exe.Close()
+
+	fr := xfer(t, driver, buildConnect(3, 100, clientBlock, 512, "boot.img"))
+	if fr.h.Result != resultOK {
+		t.Fatalf("floppy connect: %q", fr.body)
+	}
+	cr := xfer(t, exe, buildConnect(3, 100, clientOptical, 512, "disc1"))
+	if cr.h.Result != resultOK {
+		t.Fatalf("cd connect: %q", cr.body)
+	}
+	if cr.h.Session == fr.h.Session {
+		t.Fatal("sessions should be distinct")
+	}
+
+	// CD read arrives from the floppy's source port.
+	rd := xfer(t, driver, buildCmd(3, cr.h.Session, 101, opRead, 64, 2, readHintBytes(0, 4)))
+	if rd.h.Result != resultOK {
+		t.Fatalf("cd read from shared driver port: %q", rd.body)
+	}
+	if rd.h.Session != cr.h.Session || rd.h.StartLBA != 64 || rd.h.Count != 2 || len(rd.body) != 1024 {
+		t.Fatalf("cd read reply: %+v len %d", rd.h, len(rd.body))
+	}
+	if string(rd.body[1:6]) != "CD001" || rd.body[0] != img[16*2048] {
+		t.Fatal("cd read did not return the PVD")
+	}
+
+	// Floppy reads from the same shared port still work.
+	fd := xfer(t, driver, buildCmd(3, fr.h.Session, 101, opRead, 0, 1, nil))
+	if fd.h.Result != resultOK || fd.h.Session != fr.h.Session {
+		t.Fatalf("floppy read: %+v %q", fd.h, fd.body)
+	}
+
+	// Disconnect of the CD session from the shared port.
+	dc := xfer(t, driver, buildCmd(3, cr.h.Session, 102, opDisconnect, 0, 0, nil))
+	if dc.h.Result != resultOK {
+		t.Fatalf("cd disconnect from shared driver port: %q", dc.body)
+	}
+	if srv.Sessions() != 1 {
+		t.Fatalf("sessions after cd disconnect: %d", srv.Sessions())
+	}
+}
+
+func TestSessionRejectsDifferentClientIP(t *testing.T) {
+	dir := t.TempDir()
+	lib := filepath.Join(dir, "lib")
+	makeFloppy(t, filepath.Join(lib, "boot.img"), 64)
+	srv := &Server{LibraryRoot: lib}
+	c := startServer(t, srv)
+	r := xfer(t, c, buildConnect(3, 1, clientBlock, 512, "boot.img"))
+	if r.h.Result != resultOK {
+		t.Fatalf("connect: %q", r.body)
+	}
+	other, err := net.DialUDP("udp", nil, srv.Addr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	owner := c.LocalAddr().(*net.UDPAddr).IP
+	if !sessionOwnedBy(srv, r.h.Session, owner) {
+		t.Fatal("owner IP should match")
+	}
+	if sessionOwnedBy(srv, r.h.Session, net.ParseIP("192.0.2.10")) {
+		t.Fatal("different client IP must not own the session")
+	}
+	_ = other
+}
+
+func sessionOwnedBy(srv *Server, id uint16, ip net.IP) bool {
+	srv.mu.Lock()
+	defer srv.mu.Unlock()
+	sess := srv.sessions[id]
+	return sess != nil && sess.client == clientIP(&net.UDPAddr{IP: ip})
+}

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.2.1
+
+- Pass `VERSION` build arg in the GHCR Docker publish workflow so published images report their release version instead of `0.1.0-mvp`.
+- Default `compose.yml` to prebuilt multi-arch GHCR images (`0.2`) while keeping `--build` for local builds, and polish `README.md` with quick-start and client setup tables.
+
 ## v0.2.0
 
 - Dedicated `install` slot alongside `disc1`–`disc4`.

@@ -1,0 +1,45 @@
+#include <windows.h>
+#include "resource.h"
+
+IDD_MAIN DIALOG 0, 0, 340, 272
+STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "LanDisc Controller (Windows 95/98/2000/XP)"
+FONT 8, "MS Sans Serif"
+BEGIN
+    LTEXT           "Server URL:", -1, 8, 10, 44, 10
+    EDITTEXT        IDC_SERVER_URL, 54, 8, 198, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "Save && Refresh", IDC_BTN_CONNECT, 258, 7, 74, 15
+
+    LTEXT           "Active Slot:", -1, 8, 29, 44, 10
+    COMBOBOX        IDC_SLOT_COMBO, 54, 27, 132, 90, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "Load Selected", IDC_BTN_LOAD, 192, 26, 68, 15
+    PUSHBUTTON      "Eject Slot", IDC_BTN_EJECT, 266, 26, 66, 15
+
+    LTEXT           "Search Library:", -1, 8, 49, 54, 10
+    EDITTEXT        IDC_SEARCH_EDIT, 64, 47, 268, 13, ES_AUTOHSCROLL
+    LISTBOX         IDC_LIB_LIST, 8, 64, 324, 78, LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+
+    GROUPBOX        "Auto-Mount Rules (Process Watcher -> disc1)", -1, 8, 146, 324, 96
+    LISTBOX         IDC_RULES_LIST, 14, 158, 312, 46, LBS_NOTIFY | WS_BORDER | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "EXE:", -1, 14, 210, 18, 10
+    EDITTEXT        IDC_RULE_EXE, 34, 208, 74, 13, ES_AUTOHSCROLL
+    LTEXT           "ISO:", -1, 112, 210, 18, 10
+    EDITTEXT        IDC_RULE_ISO, 132, 208, 112, 13, ES_AUTOHSCROLL
+    PUSHBUTTON      "Add", IDC_BTN_RULE_ADD, 248, 207, 36, 14
+    PUSHBUTTON      "Remove", IDC_BTN_RULE_DEL, 288, 207, 38, 14
+    AUTOCHECKBOX    "Enable background process watcher", IDC_CHK_WATCH, 14, 226, 170, 12
+    PUSHBUTTON      "Driver & UDF Check...", IDC_BTN_DRIVERS, 232, 225, 94, 14
+
+    LTEXT           "Ready.", IDC_MAIN_STATUS, 8, 250, 268, 14
+    PUSHBUTTON      "Hide", IDCANCEL, 282, 248, 50, 16
+END
+
+IDD_DRIVERS DIALOG 0, 0, 310, 196
+STYLE DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "LanDisc - Virtual CD-ROM & UDF Driver Check"
+FONT 8, "MS Sans Serif"
+BEGIN
+    EDITTEXT        IDC_DRV_REPORT, 8, 8, 294, 156, ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_BORDER
+    DEFPUSHBUTTON   "Open LanDisc /clients/ Guide", IDC_BTN_OPEN_GUIDE, 8, 172, 134, 16
+    PUSHBUTTON      "Close", IDCANCEL, 246, 172, 56, 16
+END

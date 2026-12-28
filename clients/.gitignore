@@ -1,0 +1,19 @@
+# Compiled binaries and build artifacts (never commit)
+*.exe
+*.EXE
+*.com
+*.COM
+*.obj
+*.OBJ
+*.o
+*.err
+*.ERR
+*.res
+*.RES
+*.map
+*.MAP
+*.sym
+*.SYM
+*.lk1
+*.mk1
+*.lnk

@@ -153,7 +153,7 @@ func (im *Image) readExtent(lba uint32, size int64) ([]byte, error) {
 func both32(b []byte) uint32 { return binary.LittleEndian.Uint32(b[:4]) }
 
 func trimID(s string) string {
-	return strings.TrimRight(s, " ")
+	return strings.TrimRight(s, " \x00")
 }
 
 func (im *Image) readDescriptors() error {
@@ -221,7 +221,7 @@ func decodeUCS2(b []byte) string {
 	for i := 0; i+1 < len(b); i += 2 {
 		u = append(u, binary.BigEndian.Uint16(b[i:]))
 	}
-	return strings.TrimRight(string(utf16.Decode(u)), " ")
+	return strings.TrimRight(string(utf16.Decode(u)), " \x00")
 }
 
 type rawRecord struct {

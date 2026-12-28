@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/CraZyP-industries/landisc/internal/appledouble"
-	"github.com/CraZyP-industries/landisc/internal/hfs"
+	"github.com/CraZyP-industries/landisc/internal/hfs/hfstest"
 	"github.com/CraZyP-industries/landisc/internal/iso9660"
 )
 
@@ -302,13 +302,13 @@ func TestUDF(t *testing.T) {
 
 // ---- HFS hybrid ----
 
-func macNodes() []hfs.FixtureNode {
+func macNodes() []hfstest.FixtureNode {
 	var app [32]byte
 	copy(app[0:], "APPLsyst")
 	app[8] = 0x20
 	var doc [32]byte
 	copy(doc[0:], "TEXTttxt")
-	return []hfs.FixtureNode{
+	return []hfstest.FixtureNode{
 		{Parent: 2, Name: "My App", ID: 16, Data: []byte("data fork"), Rsrc: []byte("resource fork!"), Finder: app},
 		{Parent: 2, Name: "Docs", ID: 17, Dir: true},
 		{Parent: 17, Name: "Read Me", ID: 18, Data: []byte("hello mac"), Finder: doc},
@@ -336,7 +336,7 @@ func TestHybridMacView(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "hybrid.iso")
 	iso := makeISO(t, p, "HYBRID", true)
-	h := hfs.BuildClassicFixture("Hybrid Mac", macNodes())
+	h := hfstest.BuildClassicFixture("Hybrid Mac", macNodes())
 	if len(h) > 16*2048 {
 		t.Fatalf("fixture too big: %d", len(h))
 	}
@@ -367,7 +367,7 @@ func TestHybridMacView(t *testing.T) {
 func TestHFSOnlyAndPlus(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "mac.img")
-	os.WriteFile(p, hfs.BuildPlusFixture("Plus Mac", macNodes(), "H+"), 0o644)
+	os.WriteFile(p, hfstest.BuildPlusFixture("Plus Mac", macNodes(), "H+"), 0o644)
 	im, err := Open(p)
 	if err != nil {
 		t.Fatal(err)
@@ -404,7 +404,7 @@ func TestHFSOnlyAndPlus(t *testing.T) {
 
 func TestMacCue(t *testing.T) {
 	dir := t.TempDir()
-	h := hfs.BuildClassicFixture("Cue Mac", macNodes())
+	h := hfstest.BuildClassicFixture("Cue Mac", macNodes())
 	// pad to whole sectors and wrap as MODE1/2352
 	for len(h)%2048 != 0 {
 		h = append(h, 0)

@@ -354,3 +354,39 @@ func Probe(path string) (format, label string, mac bool, err error) {
 	defer im.Close()
 	return im.Format(), im.Label(), im.IsMac(), nil
 }
+
+// WriteCookedISO writes the data track as 2048-byte logical sectors.
+// BIN/CUE and raw 2352-byte images are cooked; plain ISO images are copied.
+func (im *Image) WriteCookedISO(dst string) (int64, error) {
+	f, err := os.Create(dst)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	var written int64
+	buf := make([]byte, 2048)
+	for {
+		n, err := im.ra.ReadAt(buf, written)
+		if n > 0 {
+			// Keep whole sectors only.
+			if n < 2048 {
+				n -= n % 2048
+			}
+			if n > 0 {
+				if _, werr := f.Write(buf[:n]); werr != nil {
+					return written, werr
+				}
+				written += int64(n)
+			}
+		}
+		if err != nil {
+			if err == io.EOF {
+				return written, nil
+			}
+			return written, err
+		}
+		if n == 0 {
+			return written, nil
+		}
+	}
+}

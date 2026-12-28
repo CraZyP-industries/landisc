@@ -2,11 +2,12 @@ package hfs
 
 import (
 	"bytes"
+	"github.com/CraZyP-industries/landisc/internal/hfs/hfstest"
 	"testing"
 )
 
 func TestClassicMacRomanName(t *testing.T) {
-	img := BuildClassicFixture("Vol", []FixtureNode{{Parent: 2, Name: "Caf\x8e", ID: 16, Data: []byte("x")}})
+	img := hfstest.BuildClassicFixture("Vol", []hfstest.FixtureNode{{Parent: 2, Name: "Caf\x8e", ID: 16, Data: []byte("x")}})
 	v, err := Open(bytes.NewReader(img))
 	if err != nil {
 		t.Fatal(err)

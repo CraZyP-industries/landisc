@@ -14,7 +14,7 @@ import (
 
 	"github.com/CraZyP-industries/landisc/internal/appledouble"
 	"github.com/CraZyP-industries/landisc/internal/config"
-	"github.com/CraZyP-industries/landisc/internal/hfs"
+	"github.com/CraZyP-industries/landisc/internal/hfs/hfstest"
 	"github.com/CraZyP-industries/landisc/internal/iso9660"
 	"github.com/CraZyP-industries/landisc/internal/library"
 	"github.com/CraZyP-industries/landisc/internal/slots"
@@ -39,11 +39,11 @@ func rawify(iso []byte, mode2 bool) []byte {
 	return out
 }
 
-func macFixture() []hfs.FixtureNode {
+func macFixture() []hfstest.FixtureNode {
 	var app [32]byte
 	copy(app[0:], "APPLsyst")
 	app[8] = 0x20
-	return []hfs.FixtureNode{
+	return []hfstest.FixtureNode{
 		{Parent: 2, Name: "My App", ID: 16, Data: []byte("mac data"), Rsrc: []byte("mac resource"), Finder: app},
 		{Parent: 2, Name: "Read Me", ID: 17, Data: []byte("readme")},
 	}
@@ -68,10 +68,10 @@ func phase2Library(t *testing.T, e *env) {
 
 	os.MkdirAll(filepath.Join(e.lib, "mac"), 0o755)
 	hybrid := append([]byte(nil), iso...)
-	h := hfs.BuildClassicFixture("Mac Side", macFixture())
+	h := hfstest.BuildClassicFixture("Mac Side", macFixture())
 	copy(hybrid, h)
 	os.WriteFile(filepath.Join(e.lib, "mac", "hybrid.iso"), hybrid, 0o644)
-	os.WriteFile(filepath.Join(e.lib, "mac", "plus.img"), hfs.BuildPlusFixture("Plus Mac", macFixture(), "H+"), 0o644)
+	os.WriteFile(filepath.Join(e.lib, "mac", "plus.img"), hfstest.BuildPlusFixture("Plus Mac", macFixture(), "H+"), 0o644)
 
 	if err := e.libObj.Rescan(); err != nil {
 		t.Fatal(err)

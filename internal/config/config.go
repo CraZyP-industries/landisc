@@ -22,6 +22,7 @@ type Config struct {
 	HTTP    HTTP    `yaml:"http"`
 	Telnet  Telnet  `yaml:"telnet"`
 	Control Control `yaml:"control"`
+	ISCSI   ISCSI   `yaml:"iscsi"`
 }
 
 type Server struct {
@@ -77,6 +78,13 @@ type Telnet struct {
 	MaxSessions int           `yaml:"max_sessions"`
 }
 
+type ISCSI struct {
+	Enabled    bool          `yaml:"enabled"`
+	Listen     string        `yaml:"listen"`
+	TargetIQN  string        `yaml:"target_iqn"`
+	EjectDelay time.Duration `yaml:"eject_delay"`
+}
+
 type Control struct {
 	AllowGetActions bool          `yaml:"allow_get_actions"`
 	Password        string        `yaml:"password"`
@@ -98,6 +106,7 @@ func Default() *Config {
 		Telnet: Telnet{Enabled: true, Listen: ":2323", IdleTimeout: 10 * time.Minute, MaxSessions: 8},
 		Control: Control{AllowGetActions: true, ShareWatch: true, PollInterval: 2 * time.Second,
 			StableFor: 1 * time.Second},
+		ISCSI: ISCSI{Enabled: false, Listen: ":3260", TargetIQN: "iqn.2026-12.productions.crazyp.landisc", EjectDelay: 2 * time.Second},
 	}
 }
 

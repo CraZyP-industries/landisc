@@ -154,7 +154,49 @@ func findVolume(r io.ReaderAt) (int64, string, error) {
 			return fallback, fallbackSig, nil
 		}
 	}
+	if start, sig, ok := findGPTVolume(r); ok {
+		return start, sig, nil
+	}
 	return 0, "", ErrNotHFS
+}
+
+// findGPTVolume looks for an HFS/HFS+ partition in a GUID partition table.
+// macOS hdiutil create -fs HFS+ writes a GPT disk image; the raw disk (not the
+// compressed UDIF wrapper) starts with a protective MBR and "EFI PART" at LBA 1.
+func findGPTVolume(r io.ReaderAt) (int64, string, bool) {
+	hdr := make([]byte, 512)
+	if _, err := r.ReadAt(hdr, 512); err != nil || string(hdr[0:8]) != "EFI PART" {
+		return 0, "", false
+	}
+	partLBA := binary.LittleEndian.Uint64(hdr[72:80])
+	num := binary.LittleEndian.Uint32(hdr[80:84])
+	esz := binary.LittleEndian.Uint32(hdr[84:88])
+	if partLBA == 0 || esz < 128 || esz > 4096 || num == 0 || num > 256 {
+		return 0, "", false
+	}
+	for i := uint32(0); i < num; i++ {
+		e := make([]byte, esz)
+		if _, err := r.ReadAt(e, int64(partLBA)*512+int64(i)*int64(esz)); err != nil {
+			break
+		}
+		empty := true
+		for _, b := range e[:16] {
+			if b != 0 {
+				empty = false
+				break
+			}
+		}
+		if empty {
+			continue
+		}
+		startLBA := binary.LittleEndian.Uint64(e[32:40])
+		start := int64(startLBA) * 512
+		s := signatureAt(r, start)
+		if isHFSSig(s) {
+			return start, s, true
+		}
+	}
+	return 0, "", false
 }
 
 // Detect reports whether r holds an HFS or HFS+ volume.

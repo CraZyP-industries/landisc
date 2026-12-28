@@ -6,7 +6,7 @@ LanDisc turns a folder of disc images into a virtual multi-disc changer. It has 
 
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and Classic Mac HFS/HFS+ images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
 
-> Status: Phase 2. Adds UDF, BIN/CUE, Classic Mac HFS/HFS+ with resource forks (AppleDouble), an optional Netatalk AFP sidecar, and a modern web UI. iSCSI CD-ROM is planned for Phase 3. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> Status: Phase 2. Adds UDF, BIN/CUE, Classic Mac HFS/HFS+ with resource forks (AppleDouble), an optional Netatalk AFP sidecar, and a modern web UI. Phase 3 adds an optional userspace iSCSI CD-ROM target, one CD LUN per slot. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quickstart (Docker)
 
@@ -176,3 +176,17 @@ go build ./cmd/landiscd
 ## License
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 CraZyP Industries LLC.
+
+## Phase 3: iSCSI CD-ROM
+
+Optional userspace iSCSI target. Enable it in `landisc.yaml`:
+
+```yaml
+iscsi:
+  enabled: true
+  listen: ":3260"
+```
+
+Each slot is a CD-ROM target named `iqn.2026-12.productions.crazyp.landisc:disc1` and so on. The LUN serves `slots/<slot>/raw/disc.iso` (2048-byte sectors). A swap or eject reports UNIT ATTENTION so the initiator can notice the new disc. See [docs/clients.md](docs/clients.md).
+
+`dos/LANDISC.C` is an optional DOS client sketch that prints an HTTP `/do` request. It is not required.

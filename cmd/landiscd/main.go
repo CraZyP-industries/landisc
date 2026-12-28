@@ -133,13 +133,14 @@ func buildManager(cfg *config.Config, log *slog.Logger) (*library.Library, *slot
 		return nil, nil, fmt.Errorf("scan library %s: %w", cfg.Library.Path, err)
 	}
 	m, err := slots.New(lib, slots.Options{
-		DataDir:       cfg.Server.DataDir,
-		SlotNames:     cfg.SlotNames(),
-		CacheMaxBytes: cfg.Slots.CacheMaxBytes,
-		KeepViewCache: cfg.Slots.KeepViewCache,
-		PCNames:       cfg.Views.PCNames,
-		Symlinks:      cfg.Views.Symlinks,
-		Logger:        log,
+		DataDir:        cfg.Server.DataDir,
+		SlotNames:      cfg.SlotNames(),
+		CacheMaxBytes:  cfg.Slots.CacheMaxBytes,
+		KeepViewCache:  cfg.Slots.KeepViewCache,
+		PCNames:        cfg.Views.PCNames,
+		Symlinks:       cfg.Views.Symlinks,
+		MacAppleDouble: cfg.Views.MacAppleDouble,
+		Logger:         log,
 	})
 	if err != nil {
 		return nil, nil, err

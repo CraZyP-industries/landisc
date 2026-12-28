@@ -7,7 +7,7 @@ server:
   log_format: text           # text | json
 
 library:
-  path: /library             # folder of .iso images (mounted read-only)
+  path: /library             # folder of .iso/.cue/.bin/.img/.toast images (mounted read-only)
   rescan_interval: 5m
 
 slots:
@@ -19,6 +19,7 @@ slots:
 views:
   pc_names: auto             # auto (Joliet > Rock Ridge > ISO 9660) | joliet | rockridge | iso9660
   symlinks: skip             # skip | keep
+  mac_appledouble: true      # write ._* AppleDouble sidecars (resource forks, Finder info) in Mac views
 
 smb:
   enabled: true

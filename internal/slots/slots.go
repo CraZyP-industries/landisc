@@ -21,7 +21,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/CraZyP-industries/landisc/internal/iso9660"
+	"github.com/CraZyP-industries/landisc/internal/discimage"
 	"github.com/CraZyP-industries/landisc/internal/library"
 )
 
@@ -56,13 +56,14 @@ type slot struct {
 
 // Options configures a Manager.
 type Options struct {
-	DataDir       string
-	SlotNames     []string
-	CacheMaxBytes int64
-	KeepViewCache bool
-	PCNames       string
-	Symlinks      string
-	Logger        *slog.Logger
+	DataDir        string
+	SlotNames      []string
+	CacheMaxBytes  int64
+	KeepViewCache  bool
+	PCNames        string
+	Symlinks       string
+	MacAppleDouble bool
+	Logger         *slog.Logger
 }
 
 type cacheEntry struct {
@@ -133,6 +134,11 @@ func (m *Manager) ViewPath(name string) string {
 	return filepath.Join(m.slotsDir(), name, "pc")
 }
 
+// MacViewPath returns the directory that holds the Mac view of a slot.
+func (m *Manager) MacViewPath(name string) string {
+	return filepath.Join(m.slotsDir(), name, "mac")
+}
+
 func (m *Manager) ensureSlotDir(s *slot) error {
 	pc := m.ViewPath(s.Name)
 	if _, err := os.Lstat(pc); os.IsNotExist(err) {
@@ -140,6 +146,15 @@ func (m *Manager) ensureSlotDir(s *slot) error {
 			return err
 		}
 		if err := writeEmpty(pc); err != nil {
+			return err
+		}
+	}
+	mac := m.MacViewPath(s.Name)
+	if _, err := os.Lstat(mac); os.IsNotExist(err) {
+		if err := os.MkdirAll(mac, 0o755); err != nil {
+			return err
+		}
+		if err := writeEmpty(mac); err != nil {
 			return err
 		}
 	}
@@ -214,7 +229,7 @@ func (m *Manager) Get(ref string) (Slot, error) {
 }
 
 func viewKey(img library.Image) string {
-	h := sha256.Sum256([]byte(fmt.Sprintf("%s|%d|%d", img.Path, img.Size, img.ModTime.UnixNano())))
+	h := sha256.Sum256([]byte(fmt.Sprintf("v2|%s|%d|%d", img.Path, img.Size, img.ModTime.UnixNano())))
 	return hex.EncodeToString(h[:8])
 }
 
@@ -282,11 +297,13 @@ func (m *Manager) Eject(slotRef, actor string) (Slot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	staging := filepath.Join(m.stagingDir(), fmt.Sprintf("%s-%d", s.Name, m.seq.Add(1)))
-	if err := os.MkdirAll(staging, 0o755); err != nil {
-		return s.Slot, err
-	}
-	if err := writeEmpty(staging); err != nil {
-		return s.Slot, err
+	for _, sub := range []string{"pc", "mac"} {
+		if err := os.MkdirAll(filepath.Join(staging, sub), 0o755); err != nil {
+			return s.Slot, err
+		}
+		if err := writeEmpty(filepath.Join(staging, sub)); err != nil {
+			return s.Slot, err
+		}
 	}
 	if err := m.swapIn(s, staging); err != nil {
 		makeWritableRemove(staging)
@@ -307,9 +324,10 @@ func (m *Manager) Eject(slotRef, actor string) (Slot, error) {
 	return s.Slot, nil
 }
 
-// swapIn atomically replaces the slot's pc view with staging. Caller holds s.mu.
+// swapIn atomically replaces the slot directory (pc and mac views) with
+// staging. Caller holds s.mu.
 func (m *Manager) swapIn(s *slot, staging string) error {
-	live := m.ViewPath(s.Name)
+	live := filepath.Join(m.slotsDir(), s.Name)
 	if err := os.MkdirAll(filepath.Dir(live), 0o755); err != nil {
 		return err
 	}
@@ -384,25 +402,45 @@ func (m *Manager) ensureView(key string, img library.Image, full string, slotNam
 		}
 		delete(m.cache, key)
 	}
-	im, err := iso9660.Open(full)
+	im, err := discimage.Open(full)
 	if err != nil {
 		return "", nil, fmt.Errorf("cannot read %s: %w", img.Path, err)
 	}
 	defer im.Close()
 	tmp := dir + ".tmp"
 	makeWritableRemove(tmp)
-	if err := os.MkdirAll(tmp, 0o755); err != nil {
-		return "", nil, err
+	for _, sub := range []string{"pc", "mac"} {
+		if err := os.MkdirAll(filepath.Join(tmp, sub), 0o755); err != nil {
+			return "", nil, err
+		}
 	}
-	_, written, err := im.Extract(tmp, iso9660.ExtractOptions{Pref: iso9660.NamePreference(m.opts.PCNames), Symlinks: m.opts.Symlinks})
+	opt := discimage.Options{PCNames: m.opts.PCNames, Symlinks: m.opts.Symlinks, AppleDouble: m.opts.MacAppleDouble}
+	_, written, err := im.ExtractPC(filepath.Join(tmp, "pc"), opt)
 	if err != nil {
 		makeWritableRemove(tmp)
 		return "", nil, fmt.Errorf("extract %s: %w", img.Path, err)
+	}
+	if im.IsMac() {
+		_, macBytes, err := im.ExtractMac(filepath.Join(tmp, "mac"), opt)
+		if err != nil {
+			makeWritableRemove(tmp)
+			return "", nil, fmt.Errorf("extract Mac view of %s: %w", img.Path, err)
+		}
+		written += macBytes
+	} else {
+		// Non-Mac discs: the Mac view is the same tree, hard-linked from pc/.
+		_ = os.Remove(filepath.Join(tmp, "mac"))
+		if err := linkTree(filepath.Join(tmp, "pc"), filepath.Join(tmp, "mac")); err != nil {
+			makeWritableRemove(tmp)
+			return "", nil, err
+		}
 	}
 	if err := m.makeRoom(written, slotName); err != nil {
 		makeWritableRemove(tmp)
 		return "", nil, err
 	}
+	meta := fmt.Sprintf("{\n  \"image\": %q,\n  \"label\": %q,\n  \"format\": %q\n}\n", img.Path, im.Label(), im.Format())
+	_ = os.WriteFile(filepath.Join(tmp, ".view.json"), []byte(meta), 0o644)
 	makeReadOnly(tmp)
 	_ = os.RemoveAll(dir)
 	if err := os.Rename(tmp, dir); err != nil {

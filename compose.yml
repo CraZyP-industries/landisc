@@ -19,3 +19,19 @@ services:
     #   - "138:138/udp"
     #   - "8080:8080"
     #   - "2323:2323"
+
+  # Optional Classic Mac OS / macOS AFP server. Not started by default.
+  # Start with: docker compose --profile afp up -d
+  landisc-afp:
+    profiles: ["afp"]
+    image: ghcr.io/crazyp-industries/landisc-afp:latest
+    build:
+      context: .
+      dockerfile: docker/netatalk/Dockerfile
+    container_name: landisc-afp
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./cache:/var/lib/landisc:ro
+    depends_on:
+      - landisc

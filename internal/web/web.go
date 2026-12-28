@@ -3,6 +3,7 @@
 package web
 
 import (
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,12 +17,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CraZyP-industries/landisc/internal/command"
 	"github.com/CraZyP-industries/landisc/internal/library"
 	"github.com/CraZyP-industries/landisc/internal/slots"
 )
+
+//go:embed modern
+var modernFS embed.FS
 
 // Server holds HTTP dependencies.
 type Server struct {
@@ -35,6 +40,10 @@ type Server struct {
 	Version         string
 	Services        func() map[string]bool
 	Log             *slog.Logger
+
+	evOnce sync.Once
+	evMu   sync.Mutex
+	evSubs map[chan struct{}]struct{}
 }
 
 // Handler returns the root handler.
@@ -70,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/library/rescan", s.apiRescan)
 	mux.HandleFunc("/api/v1/slots", s.apiSlots)
 	mux.HandleFunc("/api/v1/slots/", s.apiSlot)
+	mux.HandleFunc("/api/v1/events", s.apiEvents)
+	mux.HandleFunc("/mac/", s.macFiles)
 	return s.wrap(mux)
 }
 
@@ -485,55 +496,100 @@ func (s *Server) apiEject(w http.ResponseWriter, name string) {
 // ---------- modern UI ----------
 
 func (s *Server) modernUI(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(w, modernHTML)
+	p := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/app"), "/ui")
+	p = strings.TrimPrefix(p, "/")
+	if p == "" {
+		p = "index.html"
+	}
+	b, err := modernFS.ReadFile("modern/" + path.Clean(p))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch {
+	case strings.HasSuffix(p, ".css"):
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+	case strings.HasSuffix(p, ".js"):
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	default:
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Write(b)
 }
 
-const modernHTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LanDisc</title>
-<style>
-body{font-family:system-ui,sans-serif;margin:0;background:#f4f1ea;color:#222}
-header{background:#2b3a55;color:#fff;padding:14px 22px}header h1{margin:0;font-size:22px}
-main{padding:18px 22px;max-width:1100px;margin:auto}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
-.card{background:#fff;border-radius:10px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
-.card h3{margin:0 0 6px}.muted{color:#666;font-size:13px}
-select,input,button{font:inherit;padding:5px 8px;margin-top:6px}
-button{cursor:pointer;border:1px solid #2b3a55;background:#2b3a55;color:#fff;border-radius:6px}
-button.eject{background:#fff;color:#2b3a55}
-#msg{margin:10px 0;min-height:20px}
-table{border-collapse:collapse;width:100%;background:#fff}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}
-a{color:#2b3a55}
-</style></head>
-<body><header><h1>LanDisc <small id="ver"></small></h1></header>
-<main>
-<p>Network disc changer. After a swap, refresh the disc folder on your computer. <a href="/legacy">Legacy HTML 3.2 UI</a></p>
-<div id="msg"></div>
-<div class="grid" id="slots"></div>
-<h2>Library</h2>
-<p><input id="q" placeholder="Search library"> <button onclick="rescan()">Rescan</button></p>
-<table><thead><tr><th>#</th><th>Image</th><th>Label</th><th>Format</th><th>Size</th></tr></thead><tbody id="lib"></tbody></table>
-</main>
-<script>
-let images=[];
-const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function msg(t,bad){const m=document.getElementById("msg");m.textContent=t;m.style.color=bad?"#a00":"#060"}
-async function api(p,o){const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error?j.error.message:r.statusText);return j}
-async function loadSlots(){
- const slots=await api("/api/v1/slots");
- const el=document.getElementById("slots");
- const opts=images.map(i=>'<option value="'+esc(i.path)+'">'+i.index+": "+esc(i.path)+"</option>").join("");
- el.innerHTML=slots.map(s=>'<div class="card"><h3>'+esc(s.name)+'</h3><div>'+(s.image?esc(s.label||s.image):"<i>empty</i>")+'</div><div class="muted">'+esc(s.image||"-")+' &middot; gen '+s.generation+'</div>'+(s.last_error?'<div style="color:#a00">'+esc(s.last_error)+'</div>':'')+'<select id="sel-'+esc(s.name)+'">'+opts+'</select><br><button onclick="load(''+esc(s.name)+'')">Load</button> <button class="eject" onclick="eject(''+esc(s.name)+'')">Eject</button> <a href="/slots/'+esc(s.name)+'/">Browse</a></div>').join("");
+// ---------- live events (SSE) ----------
+
+func (s *Server) subscribe() chan struct{} {
+	s.evOnce.Do(func() {
+		s.evSubs = map[chan struct{}]struct{}{}
+		s.Mgr.OnChange(s.broadcast)
+	})
+	ch := make(chan struct{}, 1)
+	s.evMu.Lock()
+	s.evSubs[ch] = struct{}{}
+	s.evMu.Unlock()
+	return ch
 }
-async function loadLib(){
- images=await api("/api/v1/images");
- const q=document.getElementById("q").value.toLowerCase();
- document.getElementById("lib").innerHTML=images.filter(i=>(i.path+" "+(i.label||"")).toLowerCase().includes(q)).map(i=>'<tr><td>'+i.index+'</td><td><a href="/images/'+encodeURI(i.path)+'">'+esc(i.path)+'</a></td><td>'+esc(i.label)+'</td><td>'+esc(i.format)+'</td><td>'+i.size+'</td></tr>').join("");
+
+func (s *Server) broadcast() {
+	s.evMu.Lock()
+	defer s.evMu.Unlock()
+	for ch := range s.evSubs {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
-async function load(n){const img=document.getElementById("sel-"+n).value;try{const s=await api("/api/v1/slots/"+encodeURIComponent(n)+"/load",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({image:img})});msg("Loaded "+s.image+" into "+s.name)}catch(e){msg(e.message,true)}loadSlots()}
-async function eject(n){try{await api("/api/v1/slots/"+encodeURIComponent(n)+"/eject",{method:"POST"});msg("Ejected "+n)}catch(e){msg(e.message,true)}loadSlots()}
-async function rescan(){try{await api("/api/v1/library/rescan",{method:"POST"});await loadLib();await loadSlots();msg("Library rescanned")}catch(e){msg(e.message,true)}}
-document.getElementById("q").addEventListener("input",loadLib);
-(async()=>{try{const st=await api("/api/v1/status");document.getElementById("ver").textContent=st.version}catch(e){}await loadLib();await loadSlots();setInterval(loadSlots,4000)})();
-</script></body></html>`
+
+// apiEvents streams slot changes as Server-Sent Events.
+func (s *Server) apiEvents(w http.ResponseWriter, r *http.Request) {
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	ch := s.subscribe()
+	defer func() {
+		s.evMu.Lock()
+		delete(s.evSubs, ch)
+		s.evMu.Unlock()
+	}()
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	io.WriteString(w, "event: hello\ndata: {}\n\n")
+	fl.Flush()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ch:
+			b, _ := json.Marshal(s.Mgr.Slots())
+			fmt.Fprintf(w, "event: slots\ndata: %s\n\n", b)
+			fl.Flush()
+		case <-ping.C:
+			io.WriteString(w, ": ping\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+// macFiles serves the Mac view of a slot: /mac/<slot>/...
+func (s *Server) macFiles(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/mac/")
+	name, sub, _ := strings.Cut(rest, "/")
+	st, err := s.Mgr.Get(name)
+	if name == "" || err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if sub == "" && !strings.HasSuffix(r.URL.Path, "/") {
+		http.Redirect(w, r, r.URL.Path+"/", http.StatusMovedPermanently)
+		return
+	}
+	serveUnder(w, r, s.Mgr.MacViewPath(st.Name), sub, "/mac/"+st.Name+"/")
+}

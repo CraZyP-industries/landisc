@@ -1,0 +1,356 @@
+// Package discimage opens disc images of every supported container (.iso,
+// .img, .toast, .bin, .cue) and file system (ISO 9660, Joliet, Rock Ridge,
+// UDF, HFS, HFS+), and writes the PC and Mac slot views.
+package discimage
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/CraZyP-industries/landisc/internal/appledouble"
+	"github.com/CraZyP-industries/landisc/internal/cue"
+	"github.com/CraZyP-industries/landisc/internal/hfs"
+	"github.com/CraZyP-industries/landisc/internal/iso9660"
+	"github.com/CraZyP-industries/landisc/internal/udf"
+)
+
+// ErrUnknownFormat means no supported file system was found.
+var ErrUnknownFormat = errors.New("no supported file system found in image")
+
+// rawImage maps 2352-byte raw sectors of a standalone .bin to 2048-byte blocks.
+type rawImage struct {
+	f      *os.File
+	size   int64
+	secSz  int64
+	dataAt int64
+}
+
+func (r *rawImage) ReadAt(p []byte, off int64) (int, error) {
+	done := 0
+	for done < len(p) {
+		pos := off + int64(done)
+		lba := pos / 2048
+		in := pos % 2048
+		buf := make([]byte, 2048-in)
+		n, err := r.f.ReadAt(buf, lba*r.secSz+r.dataAt+in)
+		if n > 0 {
+			copy(p[done:], buf[:n])
+			done += n
+		}
+		if err != nil {
+			return done, err
+		}
+		if n == 0 {
+			return done, io.EOF
+		}
+	}
+	return done, nil
+}
+
+func sig(r io.ReaderAt, off int64, n int) string {
+	b := make([]byte, n)
+	if _, err := r.ReadAt(b, off); err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// Image is an opened disc image.
+type Image struct {
+	Path string
+
+	ra      io.ReaderAt
+	closers []io.Closer
+
+	iso     *iso9660.Image
+	udf     *udf.Volume
+	hfs     *hfs.Volume
+	cueR    *cue.Reader
+	rawMode string // e.g. "mode2/2352" for raw sectors
+
+	label  string
+	format string
+	isMac  bool
+}
+
+// Open opens an image. For .cue sheets the data track is located through the
+// sheet; other files are probed for 2048-byte or raw 2352-byte sectors.
+func Open(path string) (*Image, error) {
+	im := &Image{Path: path}
+	if strings.EqualFold(filepath.Ext(path), ".cue") {
+		cr, err := cue.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		im.cueR = cr
+		im.closers = append(im.closers, cr)
+		im.ra = cr
+		if m := cr.Mode(); m != "mode1/2048" && m != "mode2/2048" {
+			im.rawMode = m
+		}
+	} else {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		im.closers = append(im.closers, f)
+		st, _ := f.Stat()
+		im.ra = f
+		// Raw 2352-byte sectors? Look for a known signature at sector 16.
+		if !known(f) {
+			for _, off := range []int64{16, 24} {
+				r := &rawImage{f: f, secSz: 2352, dataAt: off}
+				if st != nil {
+					r.size = st.Size()
+				}
+				if known(r) {
+					im.ra = r
+					if off == 16 {
+						im.rawMode = "mode1/2352"
+					} else {
+						im.rawMode = "mode2/2352"
+					}
+					break
+				}
+			}
+		}
+	}
+	if err := im.probe(); err != nil {
+		im.Close()
+		return nil, err
+	}
+	return im, nil
+}
+
+func known(r io.ReaderAt) bool {
+	if sig(r, 16*2048+1, 5) == "CD001" {
+		return true
+	}
+	if udf.Detect(r) || hfs.Detect(r) {
+		return true
+	}
+	return false
+}
+
+func (im *Image) probe() error {
+	var parts []string
+	if i, err := iso9660.OpenReaderAt(im.ra); err == nil {
+		im.iso = i
+		parts = append(parts, i.Format())
+		im.label = i.Label()
+	}
+	if udf.Detect(im.ra) {
+		if u, err := udf.Open(im.ra); err == nil {
+			im.udf = u
+			parts = append(parts, u.Format())
+			if im.iso == nil {
+				im.label = u.Label()
+			}
+		}
+	}
+	if hfs.Detect(im.ra) {
+		if h, err := hfs.Open(im.ra); err == nil {
+			im.hfs = h
+			im.isMac = true
+			if im.iso != nil || im.udf != nil {
+				parts = append(parts, h.Format()+"-hybrid")
+			} else {
+				parts = append(parts, h.Format())
+				im.label = h.Label()
+			}
+		}
+	}
+	if len(parts) == 0 {
+		return ErrUnknownFormat
+	}
+	im.format = strings.Join(parts, "+")
+	if im.cueR != nil {
+		im.format = "bin/cue " + im.cueR.Mode() + " " + im.format
+		if n := len(im.cueR.Sheet().AudioTracks()); n > 0 {
+			im.format += fmt.Sprintf(" +%d audio", n)
+		}
+	} else if im.rawMode != "" {
+		im.format = "bin " + im.rawMode + " " + im.format
+	}
+	return nil
+}
+
+// Close releases the image.
+func (im *Image) Close() error {
+	if im.iso != nil {
+		im.iso.Close()
+	}
+	var err error
+	for _, c := range im.closers {
+		if e := c.Close(); e != nil && err == nil {
+			err = e
+		}
+	}
+	return err
+}
+
+// Label returns the volume label.
+func (im *Image) Label() string { return im.label }
+
+// Format returns a description such as "iso9660+joliet" or "bin/cue mode2/2352 iso9660".
+func (im *Image) Format() string { return im.format }
+
+// IsMac reports whether the image holds an HFS or HFS+ volume.
+func (im *Image) IsMac() bool { return im.isMac }
+
+// Platform guesses a platform tag: "mac" for HFS volumes.
+func (im *Image) Platform() string {
+	if im.isMac {
+		return "mac"
+	}
+	return ""
+}
+
+// AudioTracks returns the number of audio tracks in a cue sheet.
+func (im *Image) AudioTracks() int {
+	if im.cueR == nil {
+		return 0
+	}
+	return len(im.cueR.Sheet().AudioTracks())
+}
+
+// Options controls extraction.
+type Options struct {
+	PCNames     string
+	Symlinks    string
+	AppleDouble bool // write ._* sidecars in the Mac view
+}
+
+func safeJoin(root, rel string) (string, bool) {
+	t := filepath.Join(root, filepath.FromSlash(rel))
+	r, err := filepath.Rel(root, t)
+	if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(os.PathSeparator)) {
+		return "", false
+	}
+	return t, true
+}
+
+// ExtractPC writes the PC view (data forks, PC names) into dst.
+func (im *Image) ExtractPC(dst string, opt Options) (files int, written int64, err error) {
+	switch {
+	case im.iso != nil:
+		return im.iso.Extract(dst, iso9660.ExtractOptions{Pref: iso9660.NamePreference(opt.PCNames), Symlinks: opt.Symlinks})
+	case im.udf != nil:
+		return im.extractUDF(dst)
+	case im.hfs != nil:
+		return im.extractHFS(dst, false)
+	}
+	return 0, 0, ErrUnknownFormat
+}
+
+// ExtractMac writes the Mac view into dst: the HFS/HFS+ tree with AppleDouble
+// sidecars when the image has an HFS volume, otherwise the same tree as the
+// PC view.
+func (im *Image) ExtractMac(dst string, opt Options) (files int, written int64, err error) {
+	if im.hfs != nil {
+		return im.extractHFS(dst, opt.AppleDouble)
+	}
+	return im.ExtractPC(dst, opt)
+}
+
+func (im *Image) extractUDF(dst string) (int, int64, error) {
+	entries, err := im.udf.List()
+	if err != nil {
+		return 0, 0, err
+	}
+	root, _ := filepath.Abs(dst)
+	var files int
+	var written int64
+	for _, e := range entries {
+		t, ok := safeJoin(root, e.Path)
+		if !ok {
+			continue
+		}
+		if e.IsDir {
+			if err := os.MkdirAll(t, 0o755); err != nil {
+				return files, written, err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(t), 0o755); err != nil {
+			return files, written, err
+		}
+		f, err := os.OpenFile(t, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+		if err != nil {
+			return files, written, err
+		}
+		n, err := im.udf.WriteTo(e, f)
+		f.Close()
+		if err != nil {
+			return files, written, fmt.Errorf("extract %s: %w", e.Path, err)
+		}
+		files++
+		written += n
+	}
+	return files, written, nil
+}
+
+func (im *Image) extractHFS(dst string, ad bool) (int, int64, error) {
+	nodes, err := im.hfs.Nodes()
+	if err != nil {
+		return 0, 0, err
+	}
+	root, _ := filepath.Abs(dst)
+	var files int
+	var written int64
+	for i := range nodes {
+		n := &nodes[i]
+		t, ok := safeJoin(root, n.Path)
+		if !ok || t == root {
+			continue
+		}
+		if n.IsDir {
+			if err := os.MkdirAll(t, 0o755); err != nil {
+				return files, written, err
+			}
+			if ad && n.HasFinderInfo() {
+				if err := appledouble.WriteSidecar(t, n.Finder, nil); err != nil {
+					return files, written, err
+				}
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(t), 0o755); err != nil {
+			return files, written, err
+		}
+		data, err := im.hfs.ReadData(n)
+		if err != nil {
+			return files, written, fmt.Errorf("extract %s: %w", n.Path, err)
+		}
+		if err := os.WriteFile(t, data, 0o644); err != nil {
+			return files, written, err
+		}
+		files++
+		written += int64(len(data))
+		if ad && (n.HasResourceFork() || n.HasFinderInfo()) {
+			rsrc, err := im.hfs.ReadResource(n)
+			if err != nil {
+				return files, written, fmt.Errorf("resource fork %s: %w", n.Path, err)
+			}
+			if err := appledouble.WriteSidecar(t, n.Finder, rsrc); err != nil {
+				return files, written, err
+			}
+			written += int64(len(rsrc))
+		}
+	}
+	return files, written, nil
+}
+
+// Probe returns the format, label and Mac flag of an image without extracting.
+func Probe(path string) (format, label string, mac bool, err error) {
+	im, err := Open(path)
+	if err != nil {
+		return "unknown", "", false, err
+	}
+	defer im.Close()
+	return im.Format(), im.Label(), im.IsMac(), nil
+}

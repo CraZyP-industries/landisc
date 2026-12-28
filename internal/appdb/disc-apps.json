@@ -1,0 +1,2742 @@
+{
+  "schema": "landisc.disc-apps.v1",
+  "description": "Built-in catalog of retro apps and games that want their CD present at runtime, for per-app auto-mount.",
+  "entries": [
+    {
+      "id": "dos-myst",
+      "title": "Myst",
+      "os_families": [
+        "dos",
+        "win31",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "myst.exe"
+      ],
+      "volume_labels": [
+        "MYST"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "HyperCard-style puzzle game that reads its art and sounds from the CD. Keep the Myst disc mounted while playing. Label MYST confirmed on redump.",
+      "sources": [
+        "redump",
+        "Abandonware DOS",
+        "Macintosh Garden"
+      ]
+    },
+    {
+      "id": "dos-7th-guest",
+      "title": "The 7th Guest",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "7TH_GUEST_1",
+        "7TH_GUEST_2"
+      ],
+      "disc_count": 2,
+      "disc_check_type": "fmv_stream",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Two-disc FMV game. Swap to disc 2 when the game asks. Labels 7TH_GUEST_1 and 7TH_GUEST_2 confirmed on redump.",
+      "sources": [
+        "redump",
+        "DOSBoxWiki"
+      ]
+    },
+    {
+      "id": "dos-11th-hour",
+      "title": "The 11th Hour",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "11HDISK1"
+      ],
+      "disc_count": 4,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Four-disc FMV sequel. Mount the disc the game asks for. Disc 1 label 11HDISK1 confirmed on redump.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-wing-commander-3",
+      "title": "Wing Commander III: Heart of the Tiger",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "WC3_CD1",
+        "WC3_CD2",
+        "WC3_CD3",
+        "WC3_CD4"
+      ],
+      "disc_count": 4,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Four-disc FMV game. Swap discs between mission sets. Labels WC3_CD1 through WC3_CD4 confirmed on redump.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-wing-commander-4",
+      "title": "Wing Commander IV: The Price of Freedom",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 6,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Six-disc FMV game. Keep all six images in the library so swaps are quick.",
+      "sources": [
+        "Wing Commander Encyclopedia"
+      ]
+    },
+    {
+      "id": "dos-under-a-killing-moon",
+      "title": "Under a Killing Moon",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "DISK1"
+      ],
+      "disc_count": 4,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Four-disc FMV adventure. Disc 1 label is the generic DISK1, so match by file name too.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-phantasmagoria",
+      "title": "Phantasmagoria",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 7,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Seven-disc FMV adventure. The game prompts for the next chapter disc.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-mechwarrior-2",
+      "title": "MechWarrior 2: 31st Century Combat",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "MECH2"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Disc check plus Red Book soundtrack (26 audio tracks on the redump listing). Needs a drive that can play CD audio, not just a file share.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "DOSBox Staging wiki"
+      ]
+    },
+    {
+      "id": "dos-quake",
+      "title": "Quake",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "quake.exe"
+      ],
+      "volume_labels": [
+        "QUAKE101",
+        "QUAKE106"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Nine Inch Nails soundtrack is CD audio. Labels QUAKE101 and QUAKE106 confirmed on redump. Some Mac discs are Mac Quake discs labeled Quake.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "DOSBox Staging wiki"
+      ]
+    },
+    {
+      "id": "dos-duke-nukem-3d",
+      "title": "Duke Nukem 3D (Atomic Edition)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "duke3d.exe"
+      ],
+      "volume_labels": [
+        "DN3D_REG",
+        "DUKE3D"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Atomic Edition checks for the CD. Labels DN3D_REG (registered) and DUKE3D (Kixx) confirmed on redump. Some Mac discs are the Mac Atomic disc labeled Duke Nukem 3D.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "dos-command-and-conquer",
+      "title": "Command & Conquer",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "c&c95.exe"
+      ],
+      "volume_labels": [
+        "GDI",
+        "GDI95",
+        "NOD95"
+      ],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "GDI and Nod campaign discs. Some copies are labeled GDI95 and NOD95; redump also lists GDI. Covert Operations add-on disc is labeled COVERT.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-command-and-conquer-covert-operations",
+      "title": "Command & Conquer: The Covert Operations",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "COVERT"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Add-on disc. Label COVERT read from a disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-warcraft-2",
+      "title": "Warcraft II: Tides of Darkness (CD edition)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "war2.exe"
+      ],
+      "volume_labels": [
+        "WARCRAFT2",
+        "WAR2_122"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD edition plays Red Book music (16 audio tracks). Labels WARCRAFT2 and WAR2_122 confirmed on redump. Beyond the Dark Portal disc on some libraries is labeled WARCRAFT2_X.",
+      "sources": [
+        "redump",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-warcraft-2-beyond-the-dark-portal",
+      "title": "Warcraft II: Beyond the Dark Portal",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "war2.exe"
+      ],
+      "volume_labels": [
+        "WARCRAFT2_X"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Expansion disc. Label WARCRAFT2_X read from a disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-red-alert",
+      "title": "Command & Conquer: Red Alert",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "ra.exe",
+        "ra95.exe"
+      ],
+      "volume_labels": [
+        "CD1",
+        "CD2"
+      ],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Allied disc (CD1) and Soviet disc (CD2). Executables RA.EXE and RA95.EXE are on some discs. PCGamingWiki notes the DOS version keeps its disc check. Counterstrike is CD3 and Aftermath is CD4 on some libraries.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-full-throttle",
+      "title": "Full Throttle",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "FULLTHROTTLE"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD-only LucasArts adventure with video and speech on the disc. Label FULLTHROTTLE confirmed on redump.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-day-of-the-tentacle",
+      "title": "Day of the Tentacle (CD talkie)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "dott.exe",
+        "tentacle.exe"
+      ],
+      "volume_labels": [
+        "DOTT"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Talkie CD version streams speech from the disc. DOSDays lists DOTT.EXE and TENTACLE.EXE. Label DOTT confirmed on redump.",
+      "sources": [
+        "redump",
+        "DOS Days"
+      ]
+    },
+    {
+      "id": "dos-system-shock",
+      "title": "System Shock (CD-ROM)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD edition keeps speech and some data on the disc. Volume label not confirmed, so match by title.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-rebel-assault",
+      "title": "Star Wars: Rebel Assault",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "fmv_stream",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Plays full-screen video straight from the CD.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-tie-fighter-collectors",
+      "title": "Star Wars: TIE Fighter Collector's CD-ROM",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "TIE95"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Collector's CD adds CD audio tracks. Label TIE95 confirmed on a redump LucasArts Archives disc.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "dos-theme-park",
+      "title": "Theme Park (CD)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "main.exe"
+      ],
+      "volume_labels": [
+        "THEMECD"
+      ],
+      "folders": [
+        "Theme Park",
+        "THEME",
+        "GAME"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "One Theme Park CD is labeled THEMECD and starts with THEME.BAT, which runs GAME/MAIN.EXE.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-super-stardust",
+      "title": "Super Stardust (CD)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "SSDCD"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD release with CD audio music. Label SSDCD read from a disc image.",
+      "sources": [
+        "disc image label",
+        "DOSBox Staging wiki"
+      ]
+    },
+    {
+      "id": "dos-gabriel-knight",
+      "title": "Gabriel Knight: Sins of the Fathers (CD)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD talkie with voice acting on the disc. Some Mac discs are a Mac disc labeled Gabriel Knight.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-return-to-zork",
+      "title": "Return to Zork",
+      "os_families": [
+        "dos",
+        "win31",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio and video. a Mac disc is labeled Return to Zork.",
+      "sources": [
+        "DOSBox Staging wiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-descent",
+      "title": "Descent (CD)",
+      "os_families": [
+        "dos",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio soundtrack on the CD releases. Mac Descent disc is labeled Descent.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-dark-forces",
+      "title": "Star Wars: Dark Forces",
+      "os_families": [
+        "dos",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "a Mac disc is labeled Dark Forces. Mount it before launch if the copy expects the CD.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win31-myst",
+      "title": "Myst (Windows 3.1)",
+      "os_families": [
+        "win31"
+      ],
+      "category": "game",
+      "executables": [
+        "myst.exe"
+      ],
+      "volume_labels": [
+        "MYST"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Win16 Myst reads from the CD. Works over the LanDisc share; mount MYST before starting.",
+      "sources": [
+        "redump",
+        "Abandonware DOS"
+      ]
+    },
+    {
+      "id": "win31-encarta-95",
+      "title": "Microsoft Encarta '95",
+      "os_families": [
+        "win31",
+        "mac-classic"
+      ],
+      "category": "app",
+      "executables": [
+        "encarta.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Encyclopedia content, pictures, and clips stay on the CD. Keep the Encarta disc mounted while using it.",
+      "sources": [
+        "Macintosh Garden"
+      ]
+    },
+    {
+      "id": "win31-encarta-96",
+      "title": "Microsoft Encarta 96",
+      "os_families": [
+        "win31"
+      ],
+      "category": "app",
+      "executables": [
+        "encarta.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Same as Encarta 95: articles and media are read from the CD.",
+      "sources": [
+        "Microsoft Knowledge Base archive"
+      ]
+    },
+    {
+      "id": "win31-cinemania",
+      "title": "Microsoft Cinemania",
+      "os_families": [
+        "win31",
+        "win95"
+      ],
+      "category": "app",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Movie guide with clips stored on the CD. Keep its disc mounted while browsing.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win31-bookshelf",
+      "title": "Microsoft Bookshelf",
+      "os_families": [
+        "win31"
+      ],
+      "category": "app",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Reference shelf that reads books and media from the CD.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win31-arthur-teacher-trouble",
+      "title": "Arthur's Teacher Trouble (Living Books)",
+      "os_families": [
+        "win31",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Living Books storybook that runs from the CD.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win31-just-grandma-and-me",
+      "title": "Just Grandma and Me (Living Books)",
+      "os_families": [
+        "win31",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Living Books storybook that runs from the CD.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win31-journeyman-project",
+      "title": "The Journeyman Project",
+      "os_families": [
+        "win31",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "fmv_stream",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "QuickTime video adventure that plays from the CD.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win31-simtower",
+      "title": "SimTower",
+      "os_families": [
+        "win31",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "CD release. Mount the disc before launch if this copy asks for it.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win-diablo",
+      "title": "Diablo",
+      "os_families": [
+        "win95",
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "diablo.exe"
+      ],
+      "volume_labels": [
+        "DIABLO"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Simple disc check on retail copies. Label DIABLO confirmed on redump; PC/Mac hybrid disc.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-diablo-2",
+      "title": "Diablo II",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "game.exe"
+      ],
+      "volume_labels": [
+        "DIABLOIIDISC1",
+        "Diablo II Disc 1"
+      ],
+      "folders": [
+        "Diablo II",
+        "DiabloII",
+        "Diablo 2"
+      ],
+      "disc_count": 3,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Three discs (install, play, cinematic). The game program is Game.exe, a generic name, so match it together with the install folder name. Retail uses SecuROM until patch 1.12.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-starcraft",
+      "title": "StarCraft",
+      "os_families": [
+        "win95",
+        "win98",
+        "winxp",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "starcraft.exe"
+      ],
+      "volume_labels": [
+        "STARCRAFT"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Disc check removed in patch 1.15.2. Older installs still want the CD. Label STARCRAFT confirmed on redump; PC/Mac hybrid.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-starcraft-brood-war",
+      "title": "StarCraft: Brood War",
+      "os_families": [
+        "win95",
+        "win98",
+        "winxp",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "starcraft.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Expansion disc check removed in 1.15.2, same as StarCraft.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-age-of-empires",
+      "title": "Age of Empires",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "empires.exe"
+      ],
+      "volume_labels": [
+        "AOE"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Disc check DRM. Label AOE confirmed on redump, with 13 audio tracks. Some Mac discs are a Mac disc labeled Age of Empires.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-age-of-empires-2",
+      "title": "Age of Empires II: The Age of Kings",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "empires2.exe"
+      ],
+      "volume_labels": [
+        "AOE2"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "SafeDisc on retail discs. Label AOE2 confirmed on redump.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-fallout",
+      "title": "Fallout",
+      "os_families": [
+        "win95",
+        "win98",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "falloutw.exe"
+      ],
+      "volume_labels": [
+        "FALLOUT",
+        "Fallout"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keeps speech and some data on the CD for a small install. Labels FALLOUT and Fallout confirmed on redump. a Mac disc is labeled Fallout.",
+      "sources": [
+        "redump",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-fallout-2",
+      "title": "Fallout 2",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "fallout2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Mount the Fallout 2 disc before launch for installs that read from the CD.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "win-baldurs-gate",
+      "title": "Baldur's Gate",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "bgmain.exe"
+      ],
+      "volume_labels": [
+        "BG Disc 1"
+      ],
+      "disc_count": 5,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Five discs. The game asks for the disc that holds the current area unless fully installed. Disc 1 label 'BG Disc 1' confirmed on redump.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "win-baldurs-gate-2",
+      "title": "Baldur's Gate II: Shadows of Amn",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "bgmain.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 4,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Four discs. Swap when the game asks, unless fully installed.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "win-half-life",
+      "title": "Half-Life",
+      "os_families": [
+        "win95",
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "hl.exe"
+      ],
+      "volume_labels": [
+        "HALF_LIFE"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Simple disc check on retail copies. Label HALF_LIFE confirmed on redump; that GOTY disc has 27 audio tracks.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-rollercoaster-tycoon",
+      "title": "RollerCoaster Tycoon",
+      "os_families": [
+        "win95",
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "rct.exe"
+      ],
+      "volume_labels": [
+        "RCTYCOON"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "SafeDisc only on the earliest 1999 prints. Label RCTYCOON confirmed on redump.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-the-sims",
+      "title": "The Sims",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "sims.exe"
+      ],
+      "volume_labels": [
+        "THE_SIMS"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "SafeDisc. With expansion packs, the disc check wants the newest expansion disc. Label THE_SIMS confirmed on redump.",
+      "sources": [
+        "redump",
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-simcity-3000",
+      "title": "SimCity 3000",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "sc3.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Simple disc check on international releases; some regional discs use SecuROM or SafeDisc.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-grim-fandango",
+      "title": "Grim Fandango",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "grimfandango.exe"
+      ],
+      "volume_labels": [
+        "GRIM_DISC_B"
+      ],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Two discs. Disc B label GRIM_DISC_B confirmed on redump.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "win-curse-of-monkey-island",
+      "title": "The Curse of Monkey Island",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "curse.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Two discs. Swap when the game asks.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "win-need-for-speed-2",
+      "title": "Need for Speed II",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Simple CD check on retail copies.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-need-for-speed-3",
+      "title": "Need for Speed III: Hot Pursuit",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "nfs3.exe"
+      ],
+      "volume_labels": [
+        "NFS3",
+        "NFS3OEM"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio soundtrack. Labels NFS3 and NFS3OEM confirmed on redump.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "win-quake-2",
+      "title": "Quake II",
+      "os_families": [
+        "win95",
+        "win98",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "quake2.exe"
+      ],
+      "volume_labels": [
+        "Quake2"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Official patches remove the disc check, but CD music still needs the disc. Label Quake2 confirmed on redump. a Mac disc is labeled Quake 2.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-unreal",
+      "title": "Unreal",
+      "os_families": [
+        "win95",
+        "win98",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "unreal.exe"
+      ],
+      "volume_labels": [
+        "Unreal"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Disc check removed in patch 217. Label Unreal confirmed on redump and on a Mac disc.",
+      "sources": [
+        "redump",
+        "PCGamingWiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-tomb-raider",
+      "title": "Tomb Raider",
+      "os_families": [
+        "dos",
+        "win95",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "tomb.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Red Book CD audio soundtrack. a Mac disc is labeled Tomb Raider Gold.",
+      "sources": [
+        "PCGamingWiki",
+        "DOSBox Staging wiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-civilization-2",
+      "title": "Civilization II",
+      "os_families": [
+        "win95",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "civ2.exe"
+      ],
+      "volume_labels": [
+        "Civilization II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Red Book CD audio on the CD release. a Mac disc is labeled Civilization II.",
+      "sources": [
+        "PCGamingWiki",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-office-97",
+      "title": "Microsoft Office 97 Professional",
+      "os_families": [
+        "win95",
+        "win98",
+        "winxp"
+      ],
+      "category": "app",
+      "executables": [
+        "winword.exe",
+        "excel.exe",
+        "msaccess.exe",
+        "powerpnt.exe"
+      ],
+      "volume_labels": [
+        "OFFICE97PRO"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "A full install runs without the disc, but clip art, templates, and repair ask for it. Label OFFICE97PRO and the executables were read from an Office 97 Pro SR-1 disc.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-arthur-preschool",
+      "title": "Arthur's Preschool",
+      "os_families": [
+        "win95",
+        "win98",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "play.exe"
+      ],
+      "volume_labels": [
+        "ARTHURP1",
+        "ARTHURP2"
+      ],
+      "folders": [
+        "Arthur's Preschool",
+        "Arthur Preschool",
+        "ArthurP"
+      ],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Two discs. some discs are labeled ARTHURP1 and ARTHURP2 (HFS names Arthur's Preschool 1 and 2) and carry Play.exe.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-clifford-thinking-adventures",
+      "title": "Clifford the Big Red Dog: Thinking Adventures",
+      "os_families": [
+        "win95",
+        "win98",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "clifford.exe"
+      ],
+      "volume_labels": [
+        "CLIFFORD_THINK"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Kids' title that runs from the CD. Label CLIFFORD_THINK and CLIFFORD.EXE read from a disc.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-clifford-learning-activities",
+      "title": "Clifford the Big Red Dog: Learning Activities",
+      "os_families": [
+        "win95",
+        "win98",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [],
+      "volume_labels": [
+        "CLIFFORDLEARNINGACTIVITES",
+        "CLIFFORD_LE"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Runs from the CD. Labels read from some discs; the spelling CLIFFORDLEARNINGACTIVITES is what the disc itself says.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-riven",
+      "title": "Riven: The Sequel to Myst",
+      "os_families": [
+        "win95",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "riven.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 5,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Five discs, one per age. Swap when the game moves to another age. PC/Mac hybrid discs.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "mac-myst",
+      "title": "Myst (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Myst"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Needs a CD-ROM drive and reads art and sound from the disc. Macintosh Garden lists Myst.iso for System 7 through Mac OS 9.",
+      "sources": [
+        "Macintosh Garden",
+        "Macintosh Repository"
+      ]
+    },
+    {
+      "id": "mac-riven",
+      "title": "Riven (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Riven"
+      ],
+      "volume_labels": [],
+      "disc_count": 5,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Five-disc hybrid release. Swap discs as the game moves between ages.",
+      "sources": [
+        "redump"
+      ]
+    },
+    {
+      "id": "mac-marathon",
+      "title": "Marathon",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Marathon"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": true,
+      "notes": "CD release has audio tracks. Some Mac discs are a disc labeled Marathon (v1.2).",
+      "sources": [
+        "redump",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-marathon-2",
+      "title": "Marathon 2: Durandal (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Marathon 2"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "Some Mac discs are a disc labeled Marathon 2 (v1.0). The PC disc label MARATHON2 is confirmed on redump.",
+      "sources": [
+        "redump",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-marathon-infinity",
+      "title": "Marathon Infinity",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Marathon Infinity"
+      ],
+      "volume_labels": [
+        "Marathon Infinity"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": true,
+      "notes": "Label Marathon Infinity confirmed on redump and matches a disc, which also holds Anvil and Forge.",
+      "sources": [
+        "redump",
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-warcraft-2",
+      "title": "Warcraft II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Warcraft II"
+      ],
+      "volume_labels": [
+        "Warcraft II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Label Warcraft II read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-simcity-2000",
+      "title": "SimCity 2000 Collection (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "SimCity 2000"
+      ],
+      "volume_labels": [
+        "SimCity 2000® Collection"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "Label SimCity 2000® Collection read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-mechwarrior-2",
+      "title": "MechWarrior 2 (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "MechWarrior 2"
+      ],
+      "volume_labels": [
+        "MechWarrior 2"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Label MechWarrior 2 read from a Mac disc image (RAVE edition).",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-duke-nukem-3d",
+      "title": "Duke Nukem 3D Atomic Edition (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Duke Nukem 3D"
+      ],
+      "volume_labels": [
+        "Duke Nukem 3D",
+        "Duke It Out In DC"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Duke Nukem 3D read from a Mac disc. The Duke It Out In DC add-on disc is labeled Duke It Out In DC.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-myth",
+      "title": "Myth: The Fallen Lords",
+      "os_families": [
+        "mac-classic",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "Myth"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Bungie CD release. Mount the Myth disc before launch.",
+      "sources": [
+        "catalog knowledge, label not verified"
+      ]
+    },
+    {
+      "id": "mac-monkey-island-4",
+      "title": "Escape from Monkey Island (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Escape from Monkey Island"
+      ],
+      "volume_labels": [
+        "Monkey4 CD1",
+        "Monkey4 CD2"
+      ],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Two discs. Labels Monkey4 CD1 and Monkey4 CD2 read from some Mac disc images.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-kings-quest-7",
+      "title": "King's Quest VII (Mac)",
+      "os_families": [
+        "mac-classic",
+        "win31"
+      ],
+      "category": "game",
+      "executables": [
+        "King's Quest VII"
+      ],
+      "volume_labels": [
+        "KQ7 CD"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label KQ7 CD read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-tomb-raider-2",
+      "title": "Tomb Raider II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Tomb Raider II"
+      ],
+      "volume_labels": [
+        "Tomb Raider II",
+        "TR2 Gold"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": true,
+      "notes": "Labels Tomb Raider II and TR2 Gold read from some Mac disc images.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-master-of-orion-2",
+      "title": "Master of Orion II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Master of Orion II"
+      ],
+      "volume_labels": [
+        "Master of Orion II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "Label Master of Orion II read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-descent-2",
+      "title": "Descent II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Descent II"
+      ],
+      "volume_labels": [
+        "Descent II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Label Descent II read from a Mac disc image. DOSBox Staging lists Descent II as CD audio.",
+      "sources": [
+        "disc image label",
+        "DOSBox Staging wiki"
+      ]
+    },
+    {
+      "id": "mac-shadow-warrior",
+      "title": "Shadow Warrior (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Shadow Warrior"
+      ],
+      "volume_labels": [
+        "Shadow Warrior"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "VOGONS notes Shadow Warrior music is CD audio only. Label Shadow Warrior read from a Mac disc.",
+      "sources": [
+        "disc image label",
+        "VOGONS"
+      ]
+    },
+    {
+      "id": "mac-driver",
+      "title": "Driver (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Driver"
+      ],
+      "volume_labels": [
+        "Driver Mac"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "Label Driver Mac read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-carmen-sandiego",
+      "title": "Where in the World Is Carmen Sandiego? (CD, Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Carmen Sandiego"
+      ],
+      "volume_labels": [
+        "Carmen World CD",
+        "Carmen World Deluxe"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": false,
+      "requires_cd_audio": false,
+      "notes": "Labels Carmen World CD and Carmen World Deluxe read from some Mac disc images.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-blood",
+      "title": "Blood",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "blood.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Build engine shooter on CD. Keep the Blood disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "dos-shadow-warrior",
+      "title": "Shadow Warrior (DOS)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "sw.exe"
+      ],
+      "volume_labels": [
+        "Shadow Warrior"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Music is CD audio. Label Shadow Warrior read from the disc image.",
+      "sources": [
+        "disc image label",
+        "VOGONS"
+      ]
+    },
+    {
+      "id": "win-quake-3",
+      "title": "Quake III Arena",
+      "os_families": [
+        "win98",
+        "winxp",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "quake3.exe",
+        "Quake III Arena"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "copy_check",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Retail discs are checked at startup. Keep the Quake III Arena disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-system-shock-2",
+      "title": "System Shock 2",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "shock2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Reads its data from the CD. Keep the System Shock 2 disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-unreal-tournament",
+      "title": "Unreal Tournament",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "unrealtournament.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Unreal Tournament disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "mac-unreal-tournament",
+      "title": "Unreal Tournament (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Unreal Tournament"
+      ],
+      "volume_labels": [
+        "Unreal Tournament"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Unreal Tournament read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-descent-2",
+      "title": "Descent II",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "descent2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD release streams movies and music from the disc.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "dos-hexen",
+      "title": "Hexen: Beyond Heretic (CD)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "hexen.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD release adds CD audio music.",
+      "sources": [
+        "DOSBoxWiki"
+      ]
+    },
+    {
+      "id": "mac-hexen",
+      "title": "Hexen (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Hexen"
+      ],
+      "volume_labels": [
+        "Hexen"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Hexen read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-hexen-2",
+      "title": "Hexen II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Hexen II"
+      ],
+      "volume_labels": [
+        "Hexen II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Hexen II read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "win-heretic-2",
+      "title": "Heretic II",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "heretic2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Heretic II disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "mac-heretic-2",
+      "title": "Heretic II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Heretic II"
+      ],
+      "volume_labels": [
+        "Heretic II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Heretic II read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-master-of-orion-2",
+      "title": "Master of Orion II: Battle at Antares",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "orion2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD release. Keep the Master of Orion II disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "dos-simcity-2000",
+      "title": "SimCity 2000 (CD Collection)",
+      "os_families": [
+        "dos",
+        "win31",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "sc2000.exe",
+        "simcity.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD collection release. Keep the SimCity 2000 disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-theme-hospital",
+      "title": "Theme Hospital",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "hospital.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio soundtrack. Keep the Theme Hospital disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-dungeon-keeper",
+      "title": "Dungeon Keeper",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "keeper.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD release with CD audio. Keep the Dungeon Keeper disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-deus-ex",
+      "title": "Deus Ex",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "deusex.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Deus Ex disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-max-payne",
+      "title": "Max Payne",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "maxpayne.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Max Payne disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-escape-from-monkey-island",
+      "title": "Escape from Monkey Island",
+      "os_families": [
+        "win98",
+        "winxp"
+      ],
+      "category": "game",
+      "executables": [
+        "monkey4.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 2,
+      "disc_check_type": "multi_disc",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Two discs. Swap when the game asks.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-tomb-raider-2",
+      "title": "Tomb Raider II",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "tomb2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Red Book CD audio soundtrack. Keep the Tomb Raider II disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "mac-tomb-raider-3",
+      "title": "Tomb Raider III (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Tomb Raider III"
+      ],
+      "volume_labels": [
+        "Tomb Raider III",
+        "Tomb Raider III Gold"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Labels Tomb Raider III and Tomb Raider III Gold read from Mac disc images.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-descent-3",
+      "title": "Descent 3 (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Descent 3"
+      ],
+      "volume_labels": [
+        "Descent3"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Descent3 read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-carmageddon-2",
+      "title": "Carmageddon 2 (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Carmageddon 2"
+      ],
+      "volume_labels": [
+        "Carmageddon 2"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Carmageddon 2 read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-terminal-velocity",
+      "title": "Terminal Velocity (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Terminal Velocity"
+      ],
+      "volume_labels": [
+        "Terminal Velocity"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Terminal Velocity read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-fate-of-atlantis",
+      "title": "Indiana Jones and the Fate of Atlantis (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Fate of Atlantis",
+        "Indy Atlantis"
+      ],
+      "volume_labels": [
+        "Fate of Atlantis"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Fate of Atlantis read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-doom-2",
+      "title": "DOOM II (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "DOOM II"
+      ],
+      "volume_labels": [
+        "DOOM II"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label DOOM II read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-ultimate-doom",
+      "title": "The Ultimate DOOM (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Ultimate Doom",
+        "The Ultimate DOOM"
+      ],
+      "volume_labels": [
+        "Ultimate DOOM"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Ultimate DOOM read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-spear-of-destiny",
+      "title": "Spear of Destiny (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Spear of Destiny"
+      ],
+      "volume_labels": [
+        "Spear of Destiny"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Spear of Destiny read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-warcraft",
+      "title": "Warcraft: Orcs & Humans (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Warcraft"
+      ],
+      "volume_labels": [
+        "Warcraft (Full)"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "Label Warcraft (Full) read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-age-of-empires",
+      "title": "Age of Empires (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Age of Empires"
+      ],
+      "volume_labels": [
+        "Age of Empires"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Age of Empires read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-tetris-gold",
+      "title": "Tetris Gold (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Tetris Gold"
+      ],
+      "volume_labels": [
+        "Tetris Gold"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Tetris Gold read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "mac-jazz-jackrabbit-2",
+      "title": "Jazz Jackrabbit 2 (Mac)",
+      "os_families": [
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "Jazz Jackrabbit 2"
+      ],
+      "volume_labels": [
+        "Jazz2™"
+      ],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Label Jazz Jackrabbit 2 read from a Mac disc image.",
+      "sources": [
+        "disc image label"
+      ]
+    },
+    {
+      "id": "dos-sam-and-max",
+      "title": "Sam & Max Hit the Road (CD talkie)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "samnmax.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD talkie release. Keep the disc mounted for speech and music.",
+      "sources": [
+        "DOSBoxWiki"
+      ]
+    },
+    {
+      "id": "dos-x-wing-collectors",
+      "title": "Star Wars: X-Wing Collector's CD-ROM",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "xwing.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD release. Keep the X-Wing disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-jedi-knight",
+      "title": "Star Wars Jedi Knight: Dark Forces II",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "jknight.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio soundtrack. Keep the Jedi Knight disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-outlaws",
+      "title": "Outlaws",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "outlaws.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio soundtrack. Keep the Outlaws disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-total-annihilation",
+      "title": "Total Annihilation",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "totala.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Total Annihilation disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-carmageddon",
+      "title": "Carmageddon",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "carmaged.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_audio",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": true,
+      "notes": "CD audio soundtrack on the CD release.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-caesar-3",
+      "title": "Caesar III",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "c3.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Caesar III disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-pharaoh",
+      "title": "Pharaoh",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "pharaoh.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Pharaoh disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-commandos",
+      "title": "Commandos: Behind Enemy Lines",
+      "os_families": [
+        "win95",
+        "win98"
+      ],
+      "category": "game",
+      "executables": [
+        "comandos.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Keep the Commandos disc mounted while playing.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "win-broken-sword",
+      "title": "Broken Sword: The Shadow of the Templars",
+      "os_families": [
+        "win95",
+        "mac-classic"
+      ],
+      "category": "game",
+      "executables": [
+        "sword.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD release. Keep the Broken Sword disc mounted.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    },
+    {
+      "id": "dos-alone-in-the-dark-3",
+      "title": "Alone in the Dark 3 (CD)",
+      "os_families": [
+        "dos"
+      ],
+      "category": "game",
+      "executables": [
+        "alone3.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 1,
+      "disc_check_type": "cd_present",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "CD release. Keep the disc mounted.",
+      "sources": [
+        "DOSBoxWiki"
+      ]
+    },
+    {
+      "id": "dos-gabriel-knight-2",
+      "title": "Gabriel Knight 2: The Beast Within",
+      "os_families": [
+        "dos",
+        "win95"
+      ],
+      "category": "game",
+      "executables": [
+        "gk2.exe"
+      ],
+      "volume_labels": [],
+      "disc_count": 6,
+      "disc_check_type": "fmv_stream",
+      "requires_drive_cdrom": true,
+      "requires_cd_audio": false,
+      "notes": "Six-disc FMV adventure. Swap discs when the game asks.",
+      "sources": [
+        "PCGamingWiki"
+      ]
+    }
+  ]
+}

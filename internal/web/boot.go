@@ -278,6 +278,13 @@ func httpHost(r *http.Request) string {
 	return h
 }
 
+func (s *Server) netdrivePort() string {
+	if s.NetDrivePort != "" {
+		return s.NetDrivePort
+	}
+	return "2002"
+}
+
 func (s *Server) iscsiPort() string {
 	if s.ISCSIPort != "" {
 		return s.ISCSIPort

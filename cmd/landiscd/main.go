@@ -17,12 +17,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/CraZyP-industries/landisc/internal/appdb"
 	"github.com/CraZyP-industries/landisc/internal/bootdb"
 	"github.com/CraZyP-industries/landisc/internal/command"
 	"github.com/CraZyP-industries/landisc/internal/config"
 	"github.com/CraZyP-industries/landisc/internal/controlshare"
 	"github.com/CraZyP-industries/landisc/internal/iscsi"
 	"github.com/CraZyP-industries/landisc/internal/library"
+	"github.com/CraZyP-industries/landisc/internal/netdrive"
 	"github.com/CraZyP-industries/landisc/internal/samba"
 	"github.com/CraZyP-industries/landisc/internal/slots"
 	"github.com/CraZyP-industries/landisc/internal/telnet"
@@ -243,16 +245,26 @@ func runServe(args []string) error {
 		return fmt.Errorf("boot catalog: %w", err)
 	}
 
+	appStore, err := appdb.Open(cfg.Server.DataDir, cfg.Apps.CatalogPath, appdb.LookupConfig{
+		Enabled: cfg.Apps.Lookup.Enabled, SearxngURL: cfg.Boot.Lookup.SearxngURL,
+		LLMURL: cfg.Boot.Lookup.LLMURL, LLMAPIKey: cfg.Boot.Lookup.LLMAPIKey,
+		LLMModel: cfg.Boot.Lookup.LLMModel, Timeout: cfg.Boot.Lookup.Timeout,
+	})
+	if err != nil {
+		return fmt.Errorf("app catalog: %w", err)
+	}
+
 	started := time.Now()
 	if cfg.HTTP.Enabled {
 		ws := &web.Server{
 			Mgr: m, Engine: eng, AllowGetActions: cfg.Control.AllowGetActions,
 			LegacyCharset: cfg.HTTP.LegacyCharset, RawImages: cfg.HTTP.RawImages,
 			Password: cfg.Control.Password, Started: started, Version: version, Log: log,
-			Boot: bootStore, InstallSlot: cfg.InstallSlot(), IQNPrefix: cfg.ISCSI.TargetIQN,
+			Boot: bootStore, Apps: appStore, InstallSlot: cfg.InstallSlot(), IQNPrefix: cfg.ISCSI.TargetIQN,
 			ISCSIPort: portOf(cfg.ISCSI.Listen, "3260"), HTTPPort: portOf(cfg.HTTP.Listen, "8080"),
+			NetDriveEnabled: cfg.NetDrive.Enabled, NetDrivePort: portOf(cfg.NetDrive.Listen, "2002"),
 			Services: func() map[string]bool {
-				return map[string]bool{"http": cfg.HTTP.Enabled, "telnet": cfg.Telnet.Enabled, "smb": cfg.SMB.Enabled, "control_share": cfg.Control.ShareWatch}
+				return map[string]bool{"http": cfg.HTTP.Enabled, "telnet": cfg.Telnet.Enabled, "smb": cfg.SMB.Enabled, "control_share": cfg.Control.ShareWatch, "netdrive": cfg.NetDrive.Enabled}
 			},
 		}
 		srv := &http.Server{Addr: cfg.HTTP.Listen, Handler: ws.Handler(), ReadHeaderTimeout: 15 * time.Second}
@@ -334,6 +346,24 @@ func runServe(args []string) error {
 		go func() {
 			if err := is.ListenAndServe(ctx, cfg.ISCSI.Listen); err != nil {
 				log.Error("iscsi server", "err", err)
+			}
+		}()
+	}
+
+	if cfg.NetDrive.Enabled {
+		nd := &netdrive.Server{
+			Listen: cfg.NetDrive.Listen, LibraryRoot: cfg.Library.Path, Log: log,
+			Slots: func() []netdrive.Slot {
+				var out []netdrive.Slot
+				for _, st := range m.Slots() {
+					out = append(out, netdrive.Slot{Name: st.Name, Path: iscsi.SlotPath(m.SlotsDir(), st.Name), Generation: st.Generation, Loaded: st.State == "ready" && st.Image != ""})
+				}
+				return out
+			},
+		}
+		go func() {
+			if err := nd.ListenAndServe(ctx, cfg.NetDrive.Listen); err != nil {
+				log.Error("netdrive server", "err", err)
 			}
 		}()
 	}

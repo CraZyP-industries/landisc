@@ -1,0 +1,34 @@
+name: LanDiscMenu
+options:
+  bundleIdPrefix: productions.crazyp
+  deploymentTarget:
+    macOS: "13.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+packages:
+  LanDiscKit:
+    path: ../ios/LanDiscKit
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  LanDiscMenu:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/LanDiscMenu
+      - path: Resources
+    dependencies:
+      - package: LanDiscKit
+        product: LanDiscKit
+    info:
+      path: Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: productions.crazyp.landisc.macos
+        PRODUCT_NAME: LanDisc
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_APP_SANDBOX: NO
+        COMBINE_HIDPI_IMAGES: YES

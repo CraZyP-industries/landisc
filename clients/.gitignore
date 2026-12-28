@@ -17,3 +17,16 @@
 *.lk1
 *.mk1
 *.lnk
+
+# macOS / Classic Mac build artifacts
+macos/.build/
+macos/.swiftpm/
+macos/*.xcodeproj/
+macos/DerivedData/
+macos/**/xcuserdata/
+classic-mac/build*/
+classic-mac/*.bin
+classic-mac/*.dsk
+classic-mac/*.APPL
+classic-mac/*.ad
+classic-mac/*.rsrc

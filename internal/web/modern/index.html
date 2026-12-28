@@ -18,6 +18,12 @@
   <section class="status" id="status" aria-live="polite"></section>
   <div id="msg" role="status"></div>
 
+  <div class="tabs" role="tablist" aria-label="LanDisc sections">
+    <button type="button" class="tab on" id="tab-discs" role="tab" aria-selected="true" aria-controls="panel-discs" data-tab="discs">Discs &amp; Library</button>
+    <button type="button" class="tab" id="tab-boot" role="tab" aria-selected="false" aria-controls="panel-boot" data-tab="boot">Boot &amp; Clients</button>
+  </div>
+
+  <div id="panel-discs" role="tabpanel" aria-labelledby="tab-discs">
   <section>
     <div class="section-head"><h2>Slots</h2><span class="muted">Pick a disc and press Load. After a swap, refresh the folder on your computer.</span></div>
     <div class="grid" id="slots"></div>
@@ -41,6 +47,53 @@
     </div>
     <p class="muted" id="libcount"></p>
   </section>
+
+  </div>
+
+  <div id="panel-boot" role="tabpanel" aria-labelledby="tab-boot" hidden>
+    <section class="bootlinks">
+      <div class="section-head"><h2>Quick boot links</h2><span class="muted">Chain these from iPXE or open the Classic Mac picker.</span></div>
+      <div class="linkbar">
+        <div class="linkitem">
+          <span class="muted">iPXE chainload</span>
+          <code id="ipxe-url">/boot/landisc.ipxe</code>
+          <button type="button" class="secondary" data-copy="ipxe-url">Copy</button>
+          <a href="/boot/landisc.ipxe" target="_blank" rel="noopener">Open</a>
+        </div>
+        <div class="linkitem">
+          <span class="muted">Classic Mac picker</span>
+          <code id="mac-url">/boot/mac</code>
+          <button type="button" class="secondary" data-copy="mac-url">Copy</button>
+          <a href="/boot/mac" target="_blank" rel="noopener">Open</a>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head"><h2>Network-booted clients</h2><span class="muted">Pin a label, OS family, or recommended installer. Save writes the pin immediately.</span></div>
+      <form id="add-client" class="addclient">
+        <input id="new-mac" placeholder="MAC address" aria-label="New client MAC address" autocomplete="off">
+        <input id="new-label" placeholder="Label (optional)" aria-label="New client label" autocomplete="off">
+        <button type="submit">Add client</button>
+      </form>
+      <div class="grid" id="clients"></div>
+      <p class="muted" id="clientcount"></p>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Hardware catalog</h2>
+        <input id="hwq" type="search" placeholder="Search hardware" aria-label="Search hardware catalog">
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Name</th><th>Manufacturer</th><th>Products</th><th>Era</th><th>Arch / platform</th><th>OS families</th></tr></thead>
+          <tbody id="hardware"></tbody>
+        </table>
+      </div>
+      <p class="muted" id="hwcount"></p>
+    </section>
+  </div>
 
   <aside id="details" class="details" hidden>
     <button class="close" type="button" aria-label="Close details">×</button>

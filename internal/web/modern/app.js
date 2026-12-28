@@ -198,4 +198,161 @@
     connectEvents();
     setInterval(loadStatus, 10000);
   })();
+
+  let clients = [];
+  let hardware = [];
+
+  function absURL(path) {
+    return location.origin + path;
+  }
+
+  function fillBootLinks() {
+    const ipxe = $("ipxe-url");
+    const mac = $("mac-url");
+    if (ipxe) ipxe.textContent = absURL("/boot/landisc.ipxe");
+    if (mac) mac.textContent = absURL("/boot/mac");
+  }
+
+  function showTab(name) {
+    const discs = name !== "boot";
+    $("panel-discs").hidden = !discs;
+    $("panel-boot").hidden = discs;
+    $("tab-discs").classList.toggle("on", discs);
+    $("tab-boot").classList.toggle("on", !discs);
+    $("tab-discs").setAttribute("aria-selected", discs ? "true" : "false");
+    $("tab-boot").setAttribute("aria-selected", discs ? "false" : "true");
+    if (!discs) loadBoot();
+  }
+
+  function imageOptions(selected) {
+    let h = '<option value="">(Auto)</option>';
+    for (const i of images) {
+      const sel = selected && selected === i.path ? " selected" : "";
+      h += '<option value="' + esc(i.path) + '"' + sel + ">" + i.index + ": " + esc(i.path) + (i.label ? " (" + esc(i.label) + ")" : "") + "</option>";
+    }
+    return h;
+  }
+
+  function profileName(c) {
+    if (c.profile && c.profile.name) return c.profile.name;
+    if (c.matched_rule) return c.matched_rule;
+    return "-";
+  }
+
+  function renderClients() {
+    const box = $("clients");
+    if (!clients.length) {
+      box.innerHTML = '<p class="muted">No clients yet. Add a MAC above, or wait for a machine to network-boot.</p>';
+      $("clientcount").textContent = "0 clients";
+      return;
+    }
+    box.innerHTML = clients.map((c) => {
+      const mac = c.mac || "";
+      const seen = c.last_seen ? new Date(c.last_seen).toLocaleString() : "never";
+      const smbios = [c.manufacturer, c.product].filter(Boolean).join(" / ") || "-";
+      const ap = [c.arch, c.platform].filter(Boolean).join(" / ") || "-";
+      return '<div class="card client-card" data-mac="' + esc(mac) + '">' +
+        '<h3><span class="client-mac">' + esc(mac) + "</span>" + (c.pinned ? '<span class="badge">pinned</span>' : "") + "</h3>" +
+        '<div class="muted">SMBIOS: ' + esc(smbios) + "</div>" +
+        '<div class="muted">Arch / platform: ' + esc(ap) + "</div>" +
+        '<div class="muted">Profile: ' + esc(profileName(c)) + "</div>" +
+        '<div class="muted">Last seen: ' + esc(seen) + "</div>" +
+        (c.recommended_installer ? '<div class="muted">Suggested: ' + esc(c.recommended_installer) + "</div>" : "") +
+        '<label>Label<input data-field="label" value="' + esc(c.label || "") + '"></label>' +
+        '<label>Recommended image<select data-field="recommended_image">' + imageOptions(c.recommended_image || "") + "</select></label>" +
+        '<label>OS family<input data-field="os_family" list="os-families" value="' + esc(c.os_family || "") + '" placeholder="winxp, macos9, linux"></label>' +
+        '<div class="row"><button type="button" data-save="' + esc(mac) + '">Save</button><span class="saved" data-saved="' + esc(mac) + '"></span></div>' +
+        "</div>";
+    }).join("");
+    $("clientcount").textContent = clients.length + (clients.length === 1 ? " client" : " clients");
+  }
+
+  function renderHardware() {
+    const q = ($("hwq").value || "").toLowerCase();
+    const list = hardware.filter((e) => {
+      const hay = [e.name, e.manufacturer, (e.products || []).join(" "), e.era, e.arch, e.platform, (e.os_families || []).join(" ")].join(" ").toLowerCase();
+      return !q || hay.includes(q);
+    });
+    $("hardware").innerHTML = list.map((e) =>
+      "<tr><td>" + esc(e.name) + "</td><td>" + esc(e.manufacturer || "-") + "</td><td>" + esc((e.products || []).join(", ")) +
+      "</td><td>" + esc(e.era || "-") + "</td><td>" + esc([e.arch, e.platform].filter(Boolean).join(" / ")) +
+      "</td><td>" + esc((e.os_families || []).join(", ")) + "</td></tr>").join("");
+    $("hwcount").textContent = list.length + " of " + hardware.length + " profiles";
+  }
+
+  async function loadBoot() {
+    try {
+      if (!images.length) images = await api("/api/v1/library");
+      clients = await api("/api/v1/boot/clients");
+      hardware = await api("/api/v1/boot/hardware");
+      renderClients();
+      renderHardware();
+    } catch (e) { msg(e.message, true); }
+  }
+
+  async function saveClient(mac, card) {
+    const label = card.querySelector('[data-field="label"]').value;
+    const image = card.querySelector('[data-field="recommended_image"]').value;
+    const os = card.querySelector('[data-field="os_family"]').value;
+    const note = card.querySelector("[data-saved]");
+    try {
+      await api("/api/v1/boot/clients/" + encodeURIComponent(mac), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: label, os_family: os, recommended_image: image })
+      });
+      if (note) note.textContent = "Saved";
+      msg("Saved " + mac);
+      await loadBoot();
+    } catch (e) {
+      if (note) note.textContent = e.message;
+      msg(e.message, true);
+    }
+  }
+
+  async function copyText(id) {
+    const text = $(id).textContent;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+      else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      msg("Copied " + text);
+    } catch (e) { msg("Copy failed", true); }
+  }
+
+  document.addEventListener("click", (ev) => {
+    const t = ev.target;
+    if (t.dataset && t.dataset.tab) showTab(t.dataset.tab);
+    if (t.dataset && t.dataset.copy) copyText(t.dataset.copy);
+    if (t.dataset && t.dataset.save) {
+      const card = t.closest(".client-card");
+      if (card) saveClient(t.dataset.save, card);
+    }
+  });
+  $("hwq").addEventListener("input", renderHardware);
+  $("add-client").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const mac = $("new-mac").value.trim();
+    const label = $("new-label").value.trim();
+    if (!mac) { msg("Enter a MAC address", true); return; }
+    try {
+      await api("/api/v1/boot/clients/" + encodeURIComponent(mac), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ label: label })
+      });
+      $("new-mac").value = "";
+      $("new-label").value = "";
+      msg("Pinned " + mac);
+      await loadBoot();
+    } catch (e) { msg(e.message, true); }
+  });
+  fillBootLinks();
+
 })();

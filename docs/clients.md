@@ -6,6 +6,41 @@ LanDisc serves extracted slot views. After a swap, refresh the client view.
 
 Use the `_LANDISC` control share or Telnet on port 2323. `LANDISC.BAT` can load and eject slots. HTTP `/do?slot=disc1&image=dos/doom.iso&action=load` also works from a DOS HTTP client.
 
+### LANDRV.SYS (recommended MS-DOS CD-ROM driver)
+
+`LANDRV.SYS` is the recommended MS-DOS CD-ROM driver for v0.4.0. It is a clean-room MIT driver in [drivers/dos/landrv](../drivers/dos/landrv). It presents a real CD-ROM device to `SHSUCDX` or `MSCDEX` and reads LanDisc slots over the NetDrive server (UDP port 2002) through a Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps show up as a normal media change. Keep `NETDRIVE.SYS` for floppy and disk images.
+
+The NetDrive server must be enabled (`netdrive.enabled: true`). `LANDRV.SYS` needs a static local IP on the `/L:` option. It does not use DHCP or `MTCP.CFG`.
+
+```
+REM CONFIG.SYS
+DOS=HIGH,UMB
+DEVICE=C:\DOS\HIMEM.SYS
+DEVICE=C:\DOS\EMM386.EXE NOEMS
+DEVICEHIGH=C:\LANDISC\LANDRV.SYS /D:LANDISC1 /S:192.168.1.50 /L:192.168.1.77 /I:0x60 /M:disc1
+
+REM AUTOEXEC.BAT
+LH C:\LANDISC\NE2000.COM 0x60 9 0x300
+LH C:\LANDISC\SHSUCDX.COM /D:LANDISC1 /L:D
+```
+
+Use the packet driver that matches the network card. For an AMD PCnet card, `PCNTPK.COM INT=0x60` works in place of `NE2000.COM`. Load the packet driver in `AUTOEXEC.BAT`, after `LANDRV.SYS`. The driver binds to it on the first disc access. For a Novell NetWare ODI stack, load `LSL.COM`, the ODI MLID (with `FRAME ETHERNET_II` in `NET.CFG`), and `ODIPKT.COM 0 96` before `MSCDEX`/`SHSUCDX`.
+
+`LANDRV.SYS` is verified live in QEMU on FreeDOS 1.3 (`SHSUCDX`), MS-DOS 5.0 and 6.22 (`MSCDEX` 2.23), IBM PC DOS 2000, Caldera DR-DOS 7.03 (`NWCDEX`), Windows 3.1, Windows for Workgroups 3.11 (including 32-bit file access), Windows 98 SE real-mode DOS 7.1 (`MSCDEX` 2.25), Windows 95 OSR2 and Windows 98 SE desktops, and the NetWare ODI + `ODIPKT` stack. See [drivers/dos/landrv/README.md](../drivers/dos/landrv/README.md#compatibility-matrix) for the full table.
+
+Replace the example addresses with your server and DOS machine addresses. `/S:` is the LanDisc server. `/L:` is this DOS machine. `/M:` is the slot name.
+
+`LANDISC.EXE` drive controls (from `clients/dos/`):
+
+| Command | What it does |
+|---|---|
+| `LANDISC DRIVE` | Show driver version, server, slot, session, generation, media state, and packet interrupt |
+| `LANDISC ATTACH <slot>` | Switch the CD-ROM drive to another slot |
+| `LANDISC DETACH` | Disconnect and mark the drive empty |
+| `LANDISC REFRESH` | Check media status now and refresh the CD-ROM view |
+
+For floppy or disk images, keep using `NETDRIVE.SYS` as described below. Do not use stock `NETDRIVE.SYS` for CD-ROM reads: it can hang on `DIR D:` because its CD read wait loop runs with interrupts disabled.
+
 ### mTCP NetDrive virtual CD-ROM and floppy drives
 
 LanDisc can act as an mTCP NetDrive server. This gives MS-DOS and Windows 3.1 a real CD-ROM device (used through `MSCDEX` or `SHSUCDX`) and floppy or hard-disk images as drive letters, without the Microsoft SMB client.
@@ -37,6 +72,15 @@ Names:
 Protocol notes: protocol versions 1, 2 and 3 are accepted. Client type 1 is the DOS block device (512-byte sectors) and client type 2 is the DOS CD-ROM device. The DOS CD-ROM client still talks in 512-byte blocks and multiplies CD sector numbers by four, and the connect reply for client type 2 returns the 2048-byte sector count, the lead-out MSF, and the 64-bit image size. Protocol v3 read-ahead hints are honored. If a slot is swapped or ejected, reads on the old session fail with "medium changed" so the client can reconnect and see the new disc. `GET /api/v1/status` reports `netdrive_enabled` and `netdrive_port`.
 
 ## Windows 9x
+
+| `LANDRV.SYS` v0.4.0 + `MSCDEX` 2.25 | Result | Notes |
+|---|---|---|
+| Windows 95 OSR2 desktop | Passed | The LanDisc CD-ROM appeared in My Computer, and files read inside Windows had the correct SHA-256 hashes. |
+| Windows 98 SE desktop | Passed, after disabling the native network adapter | The same checks passed once the Windows NE2000 adapter was disabled in Device Manager, leaving the card to the real-mode packet driver. |
+
+On both desktops, System Properties > Performance reports the LanDisc drive as using MS-DOS compatibility mode, which is expected. See the [Windows 95 and Windows 98 notes](../drivers/dos/landrv/README.md#windows-95-and-windows-98-notes) for setup details.
+
+To use native Windows networking instead:
 
 Map `\\LANDISC\disc1` over SMB1. If the name does not resolve, connect by IP and use LMHOSTS. Refresh Explorer with F5 after a swap.
 

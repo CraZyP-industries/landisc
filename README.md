@@ -161,7 +161,7 @@ The modern UI has slot cards with Load/Eject, library search, platform and forma
 
 | Client | Connect | Swap discs | Details |
 |---|---|---|---|
-| MS-DOS | `NET USE E: \\LANDISC\DISC1` (Microsoft Network Client 3.0) | `_LANDISC` control share or `LANDISC.BAT` | [docs/clients.md](docs/clients.md#ms-dos) |
+| MS-DOS | `LANDRV.SYS` + `SHSUCDX` over the NetDrive server (recommended CD-ROM driver), or `NET USE E: \\LANDISC\DISC1` (Microsoft Network Client 3.0) | `LANDISC.EXE REFRESH` / `ATTACH`, `_LANDISC` control share, or `LANDISC.BAT` | [docs/clients.md](docs/clients.md#landrvsys-recommended-ms-dos-cd-rom-driver) |
 | Windows 95/98/ME | Map `\\LANDISC\disc1` over SMB1 | HTML 3.2 UI in Internet Explorer, Telnet, or `_LANDISC` | [docs/clients.md](docs/clients.md#windows-9x) |
 | Windows XP | Map `\\LANDISC\disc1`; optional iSCSI CD-ROM LUN | Web UI, Telnet, or `_LANDISC` | [docs/clients.md](docs/clients.md#windows-xp-and-later) |
 | Classic Mac OS (System 7 to OS 9) | AFP sidecar: `docker compose --profile afp up -d`, then Chooser, AppleShare | HTML 3.2 UI or `/boot/mac` for installers | [docs/clients.md](docs/clients.md#classic-mac-os) |
@@ -171,13 +171,19 @@ More notes for each client are below.
 
 ## Client guides
 
-**MS-DOS (Microsoft Network Client 3.0).** Map a slot with `NET USE E: \\LANDISC\DISC1`, or use the IP address if NetBIOS names do not resolve. Swap discs with the `_LANDISC` share or `LANDISC.BAT`. Games that need a real CD-ROM drive letter can use the `images` share with `SHSUCDHD` and `SHSUCDX`.
+**MS-DOS (Microsoft Network Client 3.0).** Map a slot with `NET USE E: \\LANDISC\DISC1`, or use the IP address if NetBIOS names do not resolve. Swap discs with the `_LANDISC` share or `LANDISC.BAT`. Games that need a real CD-ROM drive letter should use `LANDRV.SYS` (below). The `images` share with `SHSUCDHD` and `SHSUCDX` also works when the share is mapped.
 
 #### Known Issue (MS-DOS `NETDRIVE.SYS` CD-ROM)
 
 LanDisc can also serve MS-DOS over the optional mTCP NetDrive server (see [docs/clients.md](docs/clients.md#mtcp-netdrive-virtual-cd-rom-and-floppy-drives)). NetDrive floppy and disk images work cleanly in MS-DOS and FreeDOS. However, the stock closed-source `NETDRIVE.SYS` (tested with the 2026-12-23 release) currently hangs on CD-ROM directory reads (`DIR D:`) because its CD read wait loop runs with CPU interrupts disabled (`IF=0`). The same hang happens against the official mTCP reference server, so it is not caused by LanDisc.
 
-We are reporting this upstream to mTCP. In v0.3.0, MS-DOS users should use SMB (the `_LANDISC` control share) or EtherDFS for CD-ROMs. A tiny clean-room MIT-licensed DOS CD-ROM driver (`LANDRV.SYS`) is planned for v0.4.0.
+We are reporting this upstream to mTCP. In v0.3.0, MS-DOS users should use SMB (the `_LANDISC` control share) or EtherDFS for CD-ROMs.
+
+#### Recommended MS-DOS CD-ROM driver: `LANDRV.SYS`
+
+For v0.4.0, the recommended MS-DOS CD-ROM driver is `LANDRV.SYS`, a tiny clean-room MIT-licensed CD-ROM device driver in [drivers/dos/landrv](drivers/dos/landrv). It works with `SHSUCDX` or `MSCDEX` and talks to the LanDisc NetDrive server (UDP port 2002) through any Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps from iOS, the web UI, or DOS show up as a normal media change, and `LANDISC.EXE` adds `DRIVE`, `ATTACH`, `DETACH`, and `REFRESH` commands. Every network wait has a timeout, so a missing server returns "Drive not ready" instead of hanging.
+
+Keep `NETDRIVE.SYS` for floppy and disk images, which it serves as normal drive letters. See [docs/clients.md](docs/clients.md#landrvsys-recommended-ms-dos-cd-rom-driver) for setup.
 
 **Windows 95/98/ME.** Map `\\LANDISC\disc1` to a drive letter. Swap with the HTML 3.2 UI in Internet Explorer, the built-in Telnet client, or the `_LANDISC` share.
 

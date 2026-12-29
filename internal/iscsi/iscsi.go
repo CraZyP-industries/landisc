@@ -1,10 +1,15 @@
 // Package iscsi is a small userspace iSCSI target that presents each LanDisc
 // slot as a removable CD-ROM (SCSI peripheral device type 0x05).
 //
-// It speaks enough of RFC 3720 for discovery and read-only CD access:
-// login, text SendTargets, SCSI INQUIRY, TEST UNIT READY, READ CAPACITY,
-// READ(10)/READ(12), MODE SENSE, and REQUEST SENSE. A slot swap or eject
-// raises UNIT ATTENTION "NOT READY TO READY CHANGE, MEDIUM MAY HAVE CHANGED".
+// It speaks enough of RFC 3720 and SCSI MMC-3 for discovery and read-only CD
+// access on Linux, macOS, and Windows (Microsoft iSCSI Initiator 2.08+ / cdrom.sys):
+// two-stage and single-stage login, text SendTargets, REPORT LUNS, INQUIRY
+// (standard + VPD 0x00/0x80/0x83), TEST UNIT READY, REQUEST SENSE, READ CAPACITY,
+// READ(10)/READ(12), READ TOC/PMA/ATIP, GET CONFIGURATION, READ DISC INFORMATION,
+// READ TRACK INFORMATION, GET EVENT STATUS NOTIFICATION, MODE SENSE(6)/(10),
+// MECHANISM STATUS, START STOP UNIT, and PREVENT ALLOW MEDIUM REMOVAL.
+// A slot swap or eject raises UNIT ATTENTION "NOT READY TO READY CHANGE,
+// MEDIUM MAY HAVE CHANGED" (06/28/00).
 package iscsi
 
 import (
@@ -17,6 +22,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,6 +45,9 @@ const (
 
 	statusGood      = 0x00
 	statusCheckCond = 0x02
+
+	defaultMaxRecvDataSegment = 8192
+	maxRecvDataSegmentCap     = 262144
 )
 
 // Slot is the media state of one CD LUN.
@@ -57,10 +66,11 @@ type Server struct {
 	Log        *slog.Logger
 	Slots      func() []Slot
 
-	mu   sync.Mutex
-	gens map[string]uint64
-	seen map[string]map[string]uint64 // connection -> slot -> generation
-	gaps map[string]*gapState
+	mu       sync.Mutex
+	gens     map[string]uint64
+	seen     map[string]map[string]uint64 // connection -> slot -> generation (TUR/UA)
+	seenGESN map[string]map[string]uint64 // connection -> slot -> generation (GESN)
+	gaps     map[string]*gapState
 }
 
 type gapState struct {
@@ -124,12 +134,21 @@ type conn struct {
 	slot      string
 	pendingUA bool
 	statSN    uint32
+	expCmdSN  uint32
+	cmdSNInit bool
 	maxRecv   int
 }
 
 func (s *Server) serveConn(nc net.Conn) {
 	defer nc.Close()
-	cn := &conn{s: s, c: nc, r: bufio.NewReader(nc), id: nc.RemoteAddr().String(), maxRecv: 262144}
+	cn := &conn{
+		s:       s,
+		c:       nc,
+		r:       bufio.NewReader(nc),
+		id:      nc.RemoteAddr().String(),
+		maxRecv: defaultMaxRecvDataSegment,
+	}
+	defer s.forgetConn(cn.id)
 	for {
 		h := make([]byte, 48)
 		if _, err := io.ReadFull(cn.r, h); err != nil {
@@ -144,6 +163,7 @@ func (s *Server) serveConn(nc net.Conn) {
 			}
 		}
 		data = data[:dlen]
+		cn.noteCmdSN(h)
 		op := h[0] & 0x3f
 		switch op {
 		case opLoginReq:
@@ -172,6 +192,29 @@ func (s *Server) serveConn(nc net.Conn) {
 	}
 }
 
+func (s *Server) forgetConn(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, id)
+	delete(s.seenGESN, id)
+}
+
+func (cn *conn) noteCmdSN(h []byte) {
+	cmdSN := binary.BigEndian.Uint32(h[24:28])
+	immediate := (h[0] & 0x40) != 0
+	if !cn.cmdSNInit {
+		cn.cmdSNInit = true
+		cn.expCmdSN = cmdSN
+		if !immediate {
+			cn.expCmdSN++
+		}
+		return
+	}
+	if !immediate {
+		cn.expCmdSN = cmdSN + 1
+	}
+}
+
 func pad4(b []byte) []byte {
 	if n := len(b) % 4; n != 0 {
 		b = append(b, make([]byte, 4-n)...)
@@ -180,8 +223,16 @@ func pad4(b []byte) []byte {
 }
 
 func (cn *conn) writePDU(h []byte, data []byte) error {
-	binary.BigEndian.PutUint32(cn.headerSN(h), cn.statSN)
-	cn.statSN++
+	return cn.writePDUAdvStat(h, data, true)
+}
+
+func (cn *conn) writePDUAdvStat(h []byte, data []byte, advStatSN bool) error {
+	if advStatSN {
+		binary.BigEndian.PutUint32(h[24:28], cn.statSN)
+		cn.statSN++
+	}
+	binary.BigEndian.PutUint32(h[28:32], cn.expCmdSN)
+	binary.BigEndian.PutUint32(h[32:36], cn.expCmdSN+16)
 	dlen := len(data)
 	h[5] = byte(dlen >> 16)
 	h[6] = byte(dlen >> 8)
@@ -189,8 +240,6 @@ func (cn *conn) writePDU(h []byte, data []byte) error {
 	_, err := cn.c.Write(append(h, pad4(append([]byte(nil), data...))...))
 	return err
 }
-
-func (cn *conn) headerSN(h []byte) []byte { return h[24:28] }
 
 func parseText(data []byte) map[string]string {
 	out := map[string]string{}
@@ -221,34 +270,73 @@ func (cn *conn) login(h, data []byte) error {
 		cn.target = t
 		cn.slot = slotFromIQN(t, cn.s.prefix())
 	}
+	if v := keys["MaxRecvDataSegmentLength"]; v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 512 {
+			if n > maxRecvDataSegmentCap {
+				n = maxRecvDataSegmentCap
+			}
+			cn.maxRecv = n
+		}
+	}
+
+	reqT := (h[1] & 0x80) != 0
+	csg := (h[1] >> 2) & 0x03
+	nsg := h[1] & 0x03
+
 	resp := make([]byte, 48)
 	resp[0] = opLoginResp
-	resp[1] = 0x80 | (h[1] & 0x0c) | ((h[1] & 0x0c) >> 2) // transit to full feature; keep CSG as NSG roughly
-	// Set current stage = login operational (1) or security (0). Use full feature 3.
-	resp[1] = 0x80 | (3 << 2) | 3
-	copy(resp[8:14], h[8:14])                                                    // ISID
-	binary.BigEndian.PutUint16(resp[14:16], 1)                                   // TSIH
-	copy(resp[16:20], h[16:20])                                                  // initiator task tag
-	binary.BigEndian.PutUint32(resp[28:32], binary.BigEndian.Uint32(h[24:28])+1) // exp cmd sn
-	binary.BigEndian.PutUint32(resp[32:36], binary.BigEndian.Uint32(h[24:28])+1)
-	body := encodeText(
-		"TargetPortalGroupTag=1",
-		"AuthMethod=None",
-		"HeaderDigest=None",
-		"DataDigest=None",
-		"MaxConnections=1",
-		"InitialR2T=Yes",
-		"ImmediateData=Yes",
-		"MaxBurstLength=262144",
-		"FirstBurstLength=65536",
-		"DefaultTime2Wait=2",
-		"DefaultTime2Retain=0",
-		"MaxOutstandingR2T=1",
-		"DataPDUInOrder=Yes",
-		"DataSequenceInOrder=Yes",
-		"ErrorRecoveryLevel=0",
-	)
-	return cn.writePDU(resp, body)
+	copy(resp[8:14], h[8:14])   // ISID
+	copy(resp[16:20], h[16:20]) // initiator task tag
+
+	var pairs []string
+	switch {
+	case reqT && csg == 0 && nsg == 1:
+		// Stage 1: SecurityNegotiation -> LoginOperationalNegotiation
+		resp[1] = 0x80 | (0 << 2) | 1
+		binary.BigEndian.PutUint16(resp[14:16], 0) // TSIH 0 until FullFeaturePhase
+		pairs = []string{
+			"TargetPortalGroupTag=1",
+			"AuthMethod=None",
+		}
+	case reqT && nsg == 3:
+		// Transition to FullFeaturePhase (handles both two-stage csg=1->3 and single-stage csg=0->3)
+		resp[1] = 0x80 | (csg << 2) | 3
+		binary.BigEndian.PutUint16(resp[14:16], 1) // TSIH
+		pairs = append(pairs, "TargetPortalGroupTag=1")
+		if csg == 0 {
+			pairs = append(pairs, "AuthMethod=None")
+		}
+		pairs = append(pairs,
+			"HeaderDigest=None",
+			"DataDigest=None",
+			fmt.Sprintf("MaxRecvDataSegmentLength=%d", maxRecvDataSegmentCap),
+			"DefaultTime2Wait=2",
+			"DefaultTime2Retain=0",
+			"ErrorRecoveryLevel=0",
+		)
+		if !cn.discovery {
+			pairs = append(pairs,
+				"MaxConnections=1",
+				"InitialR2T=Yes",
+				"ImmediateData=Yes",
+				"MaxBurstLength=262144",
+				"FirstBurstLength=65536",
+				"MaxOutstandingR2T=1",
+				"DataPDUInOrder=Yes",
+				"DataSequenceInOrder=Yes",
+			)
+		}
+	default:
+		// Stay in current stage
+		resp[1] = csg << 2
+		binary.BigEndian.PutUint16(resp[14:16], 0)
+		pairs = []string{"TargetPortalGroupTag=1"}
+		if csg == 0 {
+			pairs = append(pairs, "AuthMethod=None")
+		}
+	}
+
+	return cn.writePDU(resp, encodeText(pairs...))
 }
 
 func slotFromIQN(target, prefix string) string {
@@ -265,13 +353,12 @@ func (cn *conn) text(h, data []byte) error {
 	var body []byte
 	if strings.EqualFold(keys["SendTargets"], "All") || keys["SendTargets"] != "" {
 		var pairs []string
+		host, port, _ := net.SplitHostPort(cn.c.LocalAddr().String())
+		if host == "" || host == "::" {
+			host = "127.0.0.1"
+		}
 		for _, sl := range cn.s.Slots() {
 			pairs = append(pairs, "TargetName="+cn.s.prefix()+":"+sl.Name)
-			host, _, _ := net.SplitHostPort(cn.c.LocalAddr().String())
-			if host == "" || host == "::" {
-				host = "127.0.0.1"
-			}
-			_, port, _ := net.SplitHostPort(cn.c.LocalAddr().String())
 			pairs = append(pairs, fmt.Sprintf("TargetAddress=%s:%s,1", host, port))
 		}
 		body = encodeText(pairs...)
@@ -280,8 +367,7 @@ func (cn *conn) text(h, data []byte) error {
 	resp[0] = opTextResp
 	resp[1] = 0x80
 	copy(resp[16:20], h[16:20])
-	binary.BigEndian.PutUint32(resp[28:32], binary.BigEndian.Uint32(h[24:28])+1)
-	binary.BigEndian.PutUint32(resp[32:36], binary.BigEndian.Uint32(h[24:28])+1)
+	binary.BigEndian.PutUint32(resp[20:24], 0xffffffff) // TTT = reserved (final response)
 	return cn.writePDU(resp, body)
 }
 
@@ -371,15 +457,79 @@ func (s *Server) stopGaps() {
 	}
 }
 
+func clampAlloc(buf []byte, allocLen int) []byte {
+	if allocLen < len(buf) {
+		return buf[:allocLen]
+	}
+	return buf
+}
+
+func lbaToMSF(lba uint32) [4]byte {
+	frames := lba + 150
+	m := frames / (75 * 60)
+	if m > 255 {
+		m = 255
+	}
+	s := (frames / 75) % 60
+	f := frames % 75
+	return [4]byte{0, byte(m), byte(s), byte(f)}
+}
+
+func putTrackAddr(dst []byte, lba uint32, msf bool) {
+	if msf {
+		m := lbaToMSF(lba)
+		copy(dst, m[:])
+		return
+	}
+	binary.BigEndian.PutUint32(dst, lba)
+}
+
+func (cn *conn) mediumBlocks() uint32 {
+	size := cn.mediumSize()
+	if size <= 0 {
+		return 0
+	}
+	return uint32((size + 2047) / 2048)
+}
+
 func (cn *conn) scsi(h, data []byte) error {
 	cdb := h[32:48]
 	itt := binary.BigEndian.Uint32(h[16:20])
+	lun := binary.BigEndian.Uint64(h[8:16])
+
+	// Handle non-zero LUNs cleanly per SPC-3 so initiators don't create ghost drives.
+	if lun != 0 {
+		switch cdb[0] {
+		case 0x12: // INQUIRY
+			inq := make([]byte, 36)
+			inq[0] = 0x7f // peripheral qualifier 3 (not supported), device type 0x1f
+			inq[2] = 0x05
+			inq[3] = 0x02
+			inq[4] = 31
+			n := int(cdb[4])
+			if n == 0 || n > len(inq) {
+				n = len(inq)
+			}
+			return cn.dataIn(itt, h, inq[:n], statusGood)
+		case 0xa0: // REPORT LUNS
+			return cn.handleReportLuns(itt, h, cdb)
+		case 0x03: // REQUEST SENSE
+			sense := senseData(0x05, 0x25, 0x00)
+			return cn.dataIn(itt, h, clampAlloc(sense, int(cdb[4])), statusGood)
+		default:
+			return cn.check(itt, h, 0x05, 0x25, 0x00)
+		}
+	}
+
+	// Commands that do not clear UNIT ATTENTION per SPC-3 / MMC-3.
 	var lunChanged bool
-	if cdb[0] == 0x12 {
+	switch cdb[0] {
+	case 0x12, 0x46, 0x4a, 0xa0:
 		lunChanged = cn.peekMediaChanged()
-	} else {
+	default:
 		lunChanged = cn.mediaChanged()
 	}
+
 	switch cdb[0] {
 	case 0x00: // TEST UNIT READY
 		if lunChanged {
@@ -390,6 +540,7 @@ func (cn *conn) scsi(h, data []byte) error {
 			return cn.check(itt, h, 0x02, 0x3a, 0x00)
 		}
 		return cn.good(itt, h)
+
 	case 0x03: // REQUEST SENSE
 		sense := senseData(0, 0, 0)
 		if lunChanged || cn.pendingUA {
@@ -398,30 +549,14 @@ func (cn *conn) scsi(h, data []byte) error {
 		} else if !cn.mediumReady() {
 			sense = senseData(0x02, 0x3a, 0x00)
 		}
-		n := int(cdb[4])
-		if n > len(sense) {
-			n = len(sense)
-		}
-		return cn.dataIn(itt, h, sense[:n], statusGood)
+		return cn.dataIn(itt, h, clampAlloc(sense, int(cdb[4])), statusGood)
+
 	case 0x12: // INQUIRY
-		_ = lunChanged
-		inq := make([]byte, 36)
-		inq[0] = 0x05 // CD-ROM
-		inq[1] = 0x80 // removable
-		inq[2] = 0x05
-		inq[3] = 0x02
-		inq[4] = 31
-		copy(inq[8:], "LanDisc ")
-		copy(inq[16:], "Virtual CD-ROM  ")
-		copy(inq[32:], "0.1 ")
-		n := int(cdb[4])
-		if n == 0 || n > len(inq) {
-			n = len(inq)
-		}
-		if lunChanged {
-			// still answer inquiry; media change reported on TUR/read
-		}
-		return cn.dataIn(itt, h, inq[:n], statusGood)
+		return cn.handleInquiry(itt, h, cdb)
+
+	case 0xa0: // REPORT LUNS
+		return cn.handleReportLuns(itt, h, cdb)
+
 	case 0x25: // READ CAPACITY (10)
 		if lunChanged {
 			cn.pendingUA = true
@@ -430,15 +565,15 @@ func (cn *conn) scsi(h, data []byte) error {
 		if !cn.mediumReady() {
 			return cn.check(itt, h, 0x02, 0x3a, 0x00)
 		}
-		size := cn.mediumSize()
-		blocks := size / 2048
+		blocks := cn.mediumBlocks()
 		if blocks > 0 {
 			blocks--
 		}
 		out := make([]byte, 8)
-		binary.BigEndian.PutUint32(out[0:], uint32(blocks))
+		binary.BigEndian.PutUint32(out[0:], blocks)
 		binary.BigEndian.PutUint32(out[4:], 2048)
 		return cn.dataIn(itt, h, out, statusGood)
+
 	case 0x28, 0xa8: // READ (10), READ (12)
 		if lunChanged {
 			cn.pendingUA = true
@@ -455,6 +590,14 @@ func (cn *conn) scsi(h, data []byte) error {
 			lba = binary.BigEndian.Uint32(cdb[2:6])
 			nblk = binary.BigEndian.Uint32(cdb[6:10])
 		}
+		if nblk == 0 {
+			return cn.good(itt, h)
+		}
+		blocks := cn.mediumBlocks()
+		if uint64(lba)+uint64(nblk) > uint64(blocks) {
+			// LOGICAL BLOCK ADDRESS OUT OF RANGE
+			return cn.check(itt, h, 0x05, 0x21, 0x00)
+		}
 		buf := make([]byte, int(nblk)*2048)
 		sl, _ := cn.current()
 		f, err := os.Open(sl.ISOPath)
@@ -467,16 +610,406 @@ func (cn *conn) scsi(h, data []byte) error {
 			return cn.check(itt, h, 0x03, 0x11, 0x00)
 		}
 		return cn.dataIn(itt, h, buf, statusGood)
-	case 0x1a, 0x5a: // MODE SENSE
-		out := []byte{0, 0, 0, 0}
-		return cn.dataIn(itt, h, out, statusGood)
-	case 0x1b: // START STOP UNIT
+
+	case 0x43: // READ TOC/PMA/ATIP
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadTOC(itt, h, cdb)
+
+	case 0x46: // GET CONFIGURATION
+		return cn.handleGetConfiguration(itt, h, cdb)
+
+	case 0x51: // READ DISC INFORMATION
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadDiscInfo(itt, h, cdb)
+
+	case 0x52: // READ TRACK INFORMATION
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadTrackInfo(itt, h, cdb)
+
+	case 0x4a: // GET EVENT STATUS NOTIFICATION
+		return cn.handleGESN(itt, h, cdb)
+
+	case 0x1a, 0x5a: // MODE SENSE (6), MODE SENSE (10)
+		return cn.handleModeSense(itt, h, cdb)
+
+	case 0xbd: // MECHANISM STATUS
+		allocLen := int(binary.BigEndian.Uint16(cdb[8:10]))
+		out := make([]byte, 8)
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+
+	case 0x1b, 0x1e, 0x35: // START STOP UNIT, PREVENT ALLOW, SYNCHRONIZE CACHE
 		return cn.good(itt, h)
-	case 0x1e: // PREVENT ALLOW
-		return cn.good(itt, h)
+
 	default:
+		cn.s.log().Info("iscsi unsupported scsi opcode", "opcode", fmt.Sprintf("0x%02x", cdb[0]), "slot", cn.slot)
 		return cn.check(itt, h, 0x05, 0x20, 0x00)
 	}
+}
+
+func (cn *conn) handleInquiry(itt uint32, h, cdb []byte) error {
+	evpd := (cdb[1] & 0x01) != 0
+	page := cdb[2]
+	allocLen := int(binary.BigEndian.Uint16(cdb[3:5]))
+	if allocLen == 0 {
+		allocLen = 36
+	}
+	if !evpd {
+		if page != 0 {
+			return cn.check(itt, h, 0x05, 0x24, 0x00)
+		}
+		inq := make([]byte, 36)
+		inq[0] = 0x05 // CD-ROM / MMC
+		inq[1] = 0x80 // RMB=1 removable
+		inq[2] = 0x05 // SPC-3
+		inq[3] = 0x02 // response data format 2
+		inq[4] = 31
+		copy(inq[8:], "LanDisc ")
+		copy(inq[16:], "Virtual CD-ROM  ")
+		copy(inq[32:], "0.4 ")
+		return cn.dataIn(itt, h, clampAlloc(inq, allocLen), statusGood)
+	}
+
+	switch page {
+	case 0x00: // Supported VPD Pages
+		out := []byte{0x05, 0x00, 0x00, 0x03, 0x00, 0x80, 0x83}
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+	case 0x80: // Unit Serial Number
+		serial := "LANDISC-" + strings.ToUpper(cn.slot)
+		if cn.slot == "" {
+			serial = "LANDISC-0"
+		}
+		out := make([]byte, 4+len(serial))
+		out[0] = 0x05
+		out[1] = 0x80
+		out[3] = byte(len(serial))
+		copy(out[4:], serial)
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+	case 0x83: // Device Identification
+		// Designator 1: T10 Vendor ID based (ASCII)
+		id := fmt.Sprintf("LanDisc %s", cn.slot)
+		desc := make([]byte, 4+len(id))
+		desc[0] = 0x02 // ASCII
+		desc[1] = 0x01 // T10 vendor ID based
+		desc[3] = byte(len(id))
+		copy(desc[4:], id)
+		out := make([]byte, 4+len(desc))
+		out[0] = 0x05
+		out[1] = 0x83
+		binary.BigEndian.PutUint16(out[2:4], uint16(len(desc)))
+		copy(out[4:], desc)
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+	default:
+		return cn.check(itt, h, 0x05, 0x24, 0x00)
+	}
+}
+
+func (cn *conn) handleReportLuns(itt uint32, h, cdb []byte) error {
+	allocLen := int(binary.BigEndian.Uint32(cdb[6:10]))
+	out := make([]byte, 16)
+	binary.BigEndian.PutUint32(out[0:4], 8) // 1 LUN * 8 bytes
+	// out[8:16] = 0 (LUN 0)
+	return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+}
+
+func (cn *conn) handleReadTOC(itt uint32, h, cdb []byte) error {
+	msf := (cdb[1] & 0x02) != 0
+	format := cdb[2] & 0x0f
+	if format == 0 && (cdb[9]>>6) != 0 {
+		format = cdb[9] >> 6
+	}
+	startTrack := cdb[6]
+	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
+	blocks := cn.mediumBlocks()
+
+	switch format {
+	case 0x00: // Formatted TOC
+		if startTrack > 1 && startTrack != 0xaa {
+			return cn.check(itt, h, 0x05, 0x24, 0x00)
+		}
+		var out []byte
+		if startTrack <= 1 {
+			out = make([]byte, 4+16)
+			binary.BigEndian.PutUint16(out[0:2], 18)
+			out[2] = 1 // first track
+			out[3] = 1 // last track
+			// Track 1 descriptor (data track: ADR=1, CONTROL=4)
+			out[5] = 0x14
+			out[6] = 0x01
+			putTrackAddr(out[8:12], 0, msf)
+			// Lead-out descriptor (track 0xAA)
+			out[13] = 0x14
+			out[14] = 0xaa
+			putTrackAddr(out[16:20], blocks, msf)
+		} else {
+			out = make([]byte, 4+8)
+			binary.BigEndian.PutUint16(out[0:2], 10)
+			out[2] = 1
+			out[3] = 1
+			out[5] = 0x14
+			out[6] = 0xaa
+			putTrackAddr(out[8:12], blocks, msf)
+		}
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+
+	case 0x01: // Multi-session Information
+		out := make([]byte, 12)
+		binary.BigEndian.PutUint16(out[0:2], 10)
+		out[2] = 1 // first complete session
+		out[3] = 1 // last complete session
+		out[5] = 0x14
+		out[6] = 0x01
+		putTrackAddr(out[8:12], 0, msf)
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+
+	case 0x02: // Raw Full TOC (always MSF per MMC-3)
+		lo := lbaToMSF(blocks)
+		out := make([]byte, 4+4*11)
+		binary.BigEndian.PutUint16(out[0:2], uint16(len(out)-2))
+		out[2] = 1 // first session
+		out[3] = 1 // last session
+		// A0: first track = 1, disc type = 0x00 (CD-ROM)
+		copy(out[4:15], []byte{1, 0x14, 0, 0xa0, 0, 0, 0, 0, 1, 0x00, 0})
+		// A1: last track = 1
+		copy(out[15:26], []byte{1, 0x14, 0, 0xa1, 0, 0, 0, 0, 1, 0, 0})
+		// A2: lead-out MSF
+		copy(out[26:37], []byte{1, 0x14, 0, 0xa2, 0, 0, 0, 0, lo[1], lo[2], lo[3]})
+		// Track 1: MSF 00:02:00
+		copy(out[37:48], []byte{1, 0x14, 0, 0x01, 0, 0, 0, 0, 0, 2, 0})
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+
+	default:
+		return cn.check(itt, h, 0x05, 0x24, 0x00)
+	}
+}
+
+func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
+	rt := cdb[1] & 0x03
+	startFeature := binary.BigEndian.Uint16(cdb[2:4])
+	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
+	ready := cn.mediumReady()
+
+	type feature struct {
+		code    uint16
+		current bool
+		data    []byte
+	}
+	curBit := byte(0)
+	if ready {
+		curBit = 0x01
+	}
+	dvd := ready && cn.isDVD()
+	profileList := []byte{0x00, 0x00, 0x03, 0x04, 0x00, 0x08, curBit, 0x00}
+	if dvd {
+		profileList = []byte{0x00, 0x00, 0x03, 0x04, 0x00, 0x10, curBit, 0x00}
+	}
+	features := []feature{
+		{
+			code:    0x0000, // Profile List
+			current: true,
+			data:    profileList,
+		},
+		{
+			code:    0x0001, // Core
+			current: true,
+			data:    []byte{0x00, 0x01, 0x03, 0x08, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00},
+		},
+		{
+			code:    0x0002, // Morphing
+			current: true,
+			data:    []byte{0x00, 0x02, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00},
+		},
+		{
+			code:    0x0003, // Removable Medium (tray, eject, lock)
+			current: true,
+			data:    []byte{0x00, 0x03, 0x03, 0x04, 0x29, 0x00, 0x00, 0x00},
+		},
+		{
+			code:    0x0010, // Random Readable (2048-byte blocks)
+			current: ready,
+			data:    []byte{0x00, 0x10, curBit, 0x08, 0x00, 0x00, 0x08, 0x00, 0x00, 0x01, 0x00, 0x00},
+		},
+		{
+			code:    0x001e, // CD Read
+			current: ready,
+			data:    []byte{0x00, 0x1e, curBit, 0x04, 0x00, 0x00, 0x00, 0x00},
+		},
+	}
+
+	out := make([]byte, 8)
+	if ready {
+		if dvd {
+			binary.BigEndian.PutUint16(out[6:8], 0x0010) // Profile: DVD-ROM
+		} else {
+			binary.BigEndian.PutUint16(out[6:8], 0x0008) // Profile: CD-ROM
+		}
+	}
+	for _, f := range features {
+		if f.code < startFeature {
+			continue
+		}
+		if rt == 0x01 && !f.current {
+			continue
+		}
+		if rt == 0x02 && f.code != startFeature {
+			continue
+		}
+		out = append(out, f.data...)
+	}
+	binary.BigEndian.PutUint32(out[0:4], uint32(len(out)-4))
+	return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+}
+
+func (cn *conn) handleReadDiscInfo(itt uint32, h, cdb []byte) error {
+	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
+	out := make([]byte, 34)
+	binary.BigEndian.PutUint16(out[0:2], 32)
+	out[2] = 0x0e // complete disc (2), complete last session (3 << 2)
+	out[3] = 1    // first track
+	out[4] = 1    // number of sessions (LSB)
+	out[5] = 1    // first track in last session (LSB)
+	out[6] = 1    // last track in last session (LSB)
+	out[8] = 0x00 // CD-ROM disc type
+	return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+}
+
+func (cn *conn) handleReadTrackInfo(itt uint32, h, cdb []byte) error {
+	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
+	blocks := cn.mediumBlocks()
+	out := make([]byte, 36)
+	binary.BigEndian.PutUint16(out[0:2], 34)
+	out[2] = 1    // track 1
+	out[3] = 1    // session 1
+	out[5] = 0x04 // data track
+	out[6] = 0x01 // mode 1
+	binary.BigEndian.PutUint32(out[8:12], 0)
+	binary.BigEndian.PutUint32(out[24:28], blocks)
+	return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+}
+
+func (cn *conn) handleGESN(itt uint32, h, cdb []byte) error {
+	polled := (cdb[1] & 0x01) != 0
+	if !polled {
+		return cn.check(itt, h, 0x05, 0x24, 0x00)
+	}
+	reqClass := cdb[4]
+	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
+	const supportedMediaClass = 0x10 // bit 4 = Media
+
+	if reqClass&supportedMediaClass == 0 {
+		out := []byte{0x00, 0x02, 0x80, supportedMediaClass} // NEA=1
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+	}
+
+	changed := cn.gesnMediaChanged()
+	ready := cn.mediumReady()
+	var eventCode byte
+	if changed {
+		if ready {
+			eventCode = 0x02 // New Media
+		} else {
+			eventCode = 0x03 // Media Removal
+		}
+	}
+	var mediaStatus byte
+	if ready {
+		mediaStatus = 0x02 // Media Present
+	}
+	out := []byte{
+		0x00, 0x06, // event data length (8 - 2)
+		0x04,                // notification class 4 = Media
+		supportedMediaClass, // supported event classes
+		eventCode,
+		mediaStatus,
+		0x00, // start slot
+		0x00, // end slot
+	}
+	return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+}
+
+func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
+	is10 := cdb[0] == 0x5a
+	pageCode := cdb[2] & 0x3f
+	var allocLen int
+	if is10 {
+		allocLen = int(binary.BigEndian.Uint16(cdb[7:9]))
+	} else {
+		allocLen = int(cdb[4])
+	}
+
+	medType := byte(0x70) // door closed, no disc
+	if cn.mediumReady() {
+		medType = 0x01 // 120mm CD-ROM data
+		if cn.isDVD() {
+			medType = 0x41 // 120mm DVD-ROM
+		}
+	}
+
+	var pages []byte
+	page01 := []byte{0x01, 0x0a, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	page0e := []byte{0x0e, 0x0e, 0x04, 0x00, 0x00, 0x00, 0x00, 0x4b, 0x01, 0xff, 0x02, 0xff, 0x00, 0x00, 0x00, 0x00}
+	// Page 0x2A: MM Capabilities and Mechanical Status (read-only CD-ROM, tray, lock, eject)
+	page2a := []byte{
+		0x2a, 0x18, // page code 0x2A, page length 24
+		0x01, 0x00, // reads CD-R/CD-ROM, writes nothing
+		0x00, 0x00, // mode 2/multi-session flags
+		0x29, 0x00, // tray loading (1<<5) | eject (1<<3) | lock (1<<0)
+		0x1b, 0x90, // max read speed ~7056 KB/s (40x)
+		0x00, 0x00, // volume levels
+		0x00, 0x80, // buffer size 128 KB
+		0x1b, 0x90, // current read speed
+		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	}
+
+	switch pageCode {
+	case 0x00:
+		// Header only
+	case 0x01:
+		pages = append(pages, page01...)
+	case 0x0e:
+		pages = append(pages, page0e...)
+	case 0x2a:
+		pages = append(pages, page2a...)
+	case 0x3f:
+		pages = append(pages, page01...)
+		pages = append(pages, page0e...)
+		pages = append(pages, page2a...)
+	default:
+		return cn.check(itt, h, 0x05, 0x24, 0x00)
+	}
+
+	var out []byte
+	if is10 {
+		out = make([]byte, 8+len(pages))
+		binary.BigEndian.PutUint16(out[0:2], uint16(6+len(pages)))
+		out[2] = medType
+		out[3] = 0x80 // WP (write protected)
+		copy(out[8:], pages)
+	} else {
+		out = make([]byte, 4+len(pages))
+		out[0] = byte(3 + len(pages))
+		out[1] = medType
+		out[2] = 0x80 // WP (write protected)
+		copy(out[4:], pages)
+	}
+	return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
 }
 
 func (cn *conn) mediumReady() bool {
@@ -486,6 +1019,15 @@ func (cn *conn) mediumReady() bool {
 	}
 	st, err := os.Stat(sl.ISOPath)
 	return err == nil && st.Size() > 0
+}
+
+// cdMaxBlocks is the largest cooked image still reported as a CD-ROM.
+// A 99-minute CD holds about 445,500 sectors; anything bigger is a DVD image.
+const cdMaxBlocks = 450000
+
+// isDVD reports whether the loaded image is too large to be a CD.
+func (cn *conn) isDVD() bool {
+	return cn.mediumBlocks() > cdMaxBlocks
 }
 
 func (cn *conn) mediumSize() int64 {
@@ -535,6 +1077,31 @@ func (cn *conn) mediaChangedMode(consume bool) bool {
 	return ok && prev != sl.Generation
 }
 
+func (cn *conn) gesnMediaChanged() bool {
+	sl, ok := cn.current()
+	if !ok {
+		return false
+	}
+	if cn.s.inGap(sl.Name) {
+		return false
+	}
+	cn.s.mu.Lock()
+	defer cn.s.mu.Unlock()
+	if cn.s.seenGESN == nil {
+		cn.s.seenGESN = map[string]map[string]uint64{}
+	}
+	m := cn.s.seenGESN[cn.id]
+	if m == nil {
+		m = map[string]uint64{}
+		cn.s.seenGESN[cn.id] = m
+		m[sl.Name] = sl.Generation
+		return false
+	}
+	prev, ok := m[sl.Name]
+	m[sl.Name] = sl.Generation
+	return ok && prev != sl.Generation
+}
+
 func senseData(key, asc, ascq byte) []byte {
 	s := make([]byte, 18)
 	s[0] = 0x70
@@ -559,29 +1126,67 @@ func (cn *conn) scsiResp(itt uint32, req []byte, status byte, sense []byte) erro
 	resp[1] = 0x80
 	resp[3] = status
 	binary.BigEndian.PutUint32(resp[16:20], itt)
-	copy(resp[28:36], req[24:28]) // placeholder overwritten by statSN
+	expLen := binary.BigEndian.Uint32(req[20:24])
+	if expLen > 0 && status == statusGood {
+		resp[1] |= 0x02 // U (underflow)
+		binary.BigEndian.PutUint32(resp[44:48], expLen)
+	}
 	var data []byte
 	if len(sense) > 0 {
 		data = make([]byte, 2+len(sense))
 		binary.BigEndian.PutUint16(data[0:2], uint16(len(sense)))
 		copy(data[2:], sense)
 	}
-	binary.BigEndian.PutUint32(resp[28:32], binary.BigEndian.Uint32(req[24:28])+1)
-	binary.BigEndian.PutUint32(resp[32:36], binary.BigEndian.Uint32(req[24:28])+1)
 	return cn.writePDU(resp, data)
 }
 
 func (cn *conn) dataIn(itt uint32, req []byte, data []byte, status byte) error {
-	// One Data-In PDU with F and S bits, status included.
-	resp := make([]byte, 48)
-	resp[0] = opDataIn
-	resp[1] = 0x80 | 0x01 // F | S
-	resp[3] = status
-	binary.BigEndian.PutUint32(resp[16:20], itt)
-	binary.BigEndian.PutUint32(resp[28:32], binary.BigEndian.Uint32(req[24:28])+1)
-	binary.BigEndian.PutUint32(resp[32:36], binary.BigEndian.Uint32(req[24:28])+1)
-	binary.BigEndian.PutUint32(resp[36:40], 0) // data SN
-	return cn.writePDU(resp, data)
+	expLen := int(binary.BigEndian.Uint32(req[20:24]))
+	var underflow, overflow uint32
+	if expLen > 0 {
+		if len(data) > expLen {
+			overflow = uint32(len(data) - expLen)
+			data = data[:expLen]
+		} else if len(data) < expLen {
+			underflow = uint32(expLen - len(data))
+		}
+	}
+	if len(data) == 0 {
+		return cn.scsiResp(itt, req, status, nil)
+	}
+	chunkSize := cn.maxRecv
+	if chunkSize <= 0 {
+		chunkSize = defaultMaxRecvDataSegment
+	}
+	var dataSN uint32
+	for off := 0; off < len(data); off += chunkSize {
+		end := off + chunkSize
+		if end > len(data) {
+			end = len(data)
+		}
+		last := end == len(data)
+		resp := make([]byte, 48)
+		resp[0] = opDataIn
+		if last {
+			resp[1] = 0x80 | 0x01 // F | S
+			resp[3] = status
+			if underflow > 0 {
+				resp[1] |= 0x02
+				binary.BigEndian.PutUint32(resp[44:48], underflow)
+			} else if overflow > 0 {
+				resp[1] |= 0x04
+				binary.BigEndian.PutUint32(resp[44:48], overflow)
+			}
+		}
+		binary.BigEndian.PutUint32(resp[16:20], itt)
+		binary.BigEndian.PutUint32(resp[36:40], dataSN)
+		binary.BigEndian.PutUint32(resp[40:44], uint32(off))
+		if err := cn.writePDUAdvStat(resp, data[off:end], last); err != nil {
+			return err
+		}
+		dataSN++
+	}
+	return nil
 }
 
 // SlotPath returns the cooked image path for a slot directory.

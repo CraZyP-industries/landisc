@@ -106,6 +106,43 @@ Targets:
 
 The backing file is `slots/<slot>/raw/disc.iso`, the data track as 2048-byte sectors. Audio tracks are not delivered as raw 2352-byte sectors.
 
+### MMC CD-ROM/DVD device
+
+Each slot is presented as a SCSI MMC CD-ROM (peripheral device type 5, removable). Images larger than about 450,000 sectors (bigger than a 99-minute CD) are reported as DVD-ROM (profile 0x0010) instead of CD-ROM (profile 0x0008).
+
+Supported commands:
+
+| Command | Response |
+|---|---|
+| INQUIRY | Standard data (type 5, RMB set), VPD pages 0x00, 0x80 (serial `LANDISC-<SLOT>`), and 0x83 |
+| TEST UNIT READY | UNIT ATTENTION 06/28/00 once after a swap or eject; NOT READY 02/3A/00 when the slot is empty |
+| REQUEST SENSE | Current sense: media change, no medium, or no sense |
+| READ CAPACITY(10) | Last LBA and 2048-byte block size |
+| READ(10), READ(12) | 2048-byte sectors; LBA out of range returns 05/21/00 |
+| READ TOC/PMA/ATIP | Formats 0, 1, and 2, in LBA or MSF (format 2 is always MSF) |
+| GET CONFIGURATION | Current profile plus Profile List, Core, Morphing, Removable Medium, Random Readable, and CD Read features |
+| READ DISC INFORMATION, READ TRACK INFORMATION | One complete session with one data track |
+| GET EVENT STATUS NOTIFICATION | Polled media class: NewMedia (2) after a swap or load, MediaRemoval (3) after an eject |
+| MODE SENSE(6), MODE SENSE(10) | Pages 0x01, 0x0E, 0x2A (capabilities), and 0x3F (all); write-protect bit set |
+| PREVENT/ALLOW MEDIUM REMOVAL, START STOP UNIT, MECHANISM STATUS | Accepted |
+| REPORT LUNS | LUN 0 only |
+| Anything else | ILLEGAL REQUEST 05/20/00 |
+
+### Linux (open-iscsi)
+
+```bash
+sudo iscsiadm -m discovery -t sendtargets -p <server>:3260
+sudo iscsiadm -m node -T iqn.2026-12.productions.crazyp.landisc:disc1 -p <server>:3260 --login
+lsblk            # the slot shows up as /dev/srN
+sudo mount -t iso9660 -o ro /dev/srN /mnt
+```
+
+Live check (Debian 13 guest in QEMU, open-iscsi 2.1.11): `disc1` appeared as `/dev/sr1`, "LanDisc Virtual CD-ROM", SCSI type 5. It mounted as ISO 9660, and the SHA-256 of every file matched the source (41 files on disc A, 26 files on disc B). After a hot-swap from disc A to disc B, udev reported `DISK_MEDIA_CHANGE=1` on `/dev/sr1` and the new label `LANDISC_B`. After an eject, reads failed with "No medium found". After a reload, disc A mounted again with matching checksums.
+
+### Windows 2000 and XP (Microsoft iSCSI Initiator)
+
+See [Windows 2000/XP iSCSI how-to](windows-iscsi.md). Status: pending live test.
+
 ## RetroNAS PXE chainload
 
 Add a chainload entry from RetroNAS `pxe-rebuild-menu.sh` to the LanDisc iPXE menu:

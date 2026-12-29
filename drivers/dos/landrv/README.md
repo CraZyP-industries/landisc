@@ -99,9 +99,23 @@ Live QEMU runs verify boot, `LANDISC DRIVE`, reading a root file (`D:\ALPHA.TXT`
 | Windows 3.1 (386 enhanced mode) on MS-DOS 6.22 + `MSCDEX` 2.23 | Passed | Live QEMU run inside Windows 3.1 (`WIN /3`, `windir=C:\WINDOWS` verified): root read, exact SHA-256 on 10-sector subdir file, live hot-swap, and post-swap SHA-256 all passed. |
 | Windows for Workgroups 3.11 (386 enhanced mode, standard) | Passed | Live QEMU run inside WfW 3.11 (`WIN /3`): root read, exact SHA-256 on 10-sector subdir file, live hot-swap, and post-swap SHA-256 all passed. |
 | Windows for Workgroups 3.11 (386 enhanced mode + 32-bit file access) | Passed | Live QEMU run with `IFSHLP.SYS`, `VFAT.386`, `VCACHE.386`, `IFSMGR.386`, and `VSHARE.386` enabled: exact SHA-256 before and after live hot-swap. |
-| Windows 98 SE real-mode DOS 7.1 (`4.10.2222`) + `MSCDEX` 2.25 | Passed (real-mode) | Live QEMU run on the Win98 SE boot environment passed all DOS checks. Full Windows 98 SE GUI was not tested (OEM Setup requires a Windows product key). |
-| Windows 95 OSR2, GUI (MS-DOS compatibility mode) | Not tested – product key required | Unattended `MSBATCH.INF` Setup reached the OEM Certificate of Authenticity prompt and stopped because no product key is supplied in automated tests. |
+| Windows 98 SE real-mode DOS 7.1 (`4.10.2222`) + `MSCDEX` 2.25 | Passed (real-mode) | Live QEMU run on the Win98 SE boot environment passed all DOS checks. See the separate row for the Windows 98 SE desktop test. |
+| Windows 95 OSR2, GUI (MS-DOS compatibility mode) | Passed | Live QEMU run with the v0.4.0 driver, Crynwr NE2000 packet driver, and Windows' bundled MSCDEX 2.25. The LanDisc CD-ROM appeared in My Computer/Explorer as L:, a Win32 program read a root file and the 19,500-byte multi-sector subdir file with matching SHA-256 hashes, and System Properties > Performance reported that L: uses the MS-DOS compatibility mode file system. Hot-swapping was not tested on this desktop. |
+| Windows 98 SE, GUI (MS-DOS compatibility mode) | Passed | Live QEMU run with the v0.4.0 driver, Crynwr NE2000 packet driver, and Windows' bundled MSCDEX 2.25. The LanDisc CD-ROM appeared in My Computer/Explorer as L:, a Win32 program read a root file and the 19,500-byte multi-sector subdir file with matching SHA-256 hashes, and System Properties > Performance reported that L: uses the MS-DOS compatibility mode file system. Hot-swapping was not tested on this desktop. The native Windows NE2000 adapter had to be disabled in Device Manager because it conflicted with the real-mode packet driver. |
 | NetWare DOS client stack (`LSL` + ODI `NE2000.COM` + `ODIPKT` 3.0) | Passed | Live QEMU run on MS-DOS 6.22 + `MSCDEX` 2.23 over `LSL.COM`, Novell ODI `NE2000.COM` (`FRAME ETHERNET_II`), and `ODIPKT.COM 0 96` passed all checks. |
+
+## Windows 95 and Windows 98 notes
+
+Windows 95 OSR2 and Windows 98 SE can use `LANDRV.SYS` on the desktop through the bundled `MSCDEX`. Load `LANDRV.SYS` in `CONFIG.SYS`, then put these lines in `AUTOEXEC.BAT`:
+
+```dos
+LH C:\LANDISC\NE2000.COM 0x60 9 0x300
+LH C:\WINDOWS\COMMAND\MSCDEX.EXE /D:LANDISC1 /L:L
+```
+
+Choose a drive letter that Windows has not assigned to a local CD-ROM, and set `LASTDRIVE` high enough to include it (for example, `LASTDRIVE=Z`). System Properties > Performance reports the LanDisc drive as using **MS-DOS compatibility mode**. This is expected for a real-mode CD-ROM driver.
+
+On Windows 98 SE, Windows' native NE2000 driver took over the network card. L: still appeared, but Windows could not read the disc. Disabling that adapter under Device Manager > Network adapters fixed it. Doing so disables native Windows networking on that card, so use SMB if you need native Windows networking on the same card.
 
 ## MSCDEX 2.2x and Windows 3.x notes
 

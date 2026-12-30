@@ -10,7 +10,7 @@ LDFLAGS = -s -mwindows -Wl,--subsystem,windows:4.0
 LIBS    = -lws2_32 -lshell32 -ladvapi32 -luser32 -lgdi32
 
 TARGET  = LanDiscTray.exe
-OBJS    = landisctray.o http_client.o landisctray_res.o
+OBJS    = landisctray.o http_client.o safedisc_core.o safedisc_win.o landisctray_res.o
 
 all: $(TARGET)
 
@@ -23,10 +23,23 @@ landisctray.o: landisctray.c http_client.h resource.h
 http_client.o: http_client.c http_client.h
 	$(CC) $(CFLAGS) -c http_client.c -o http_client.o
 
+safedisc_core.o: safedisc_core.c safedisc_core.h
+	$(CC) $(CFLAGS) -c safedisc_core.c -o safedisc_core.o
+
+safedisc_win.o: safedisc_win.c safedisc_win.h safedisc_core.h http_client.h
+	$(CC) $(CFLAGS) -c safedisc_win.c -o safedisc_win.o
+
 landisctray_res.o: landisctray.rc resource.h
 	$(WINDRES) landisctray.rc -O coff -o landisctray_res.o
 
+HOSTCC ?= gcc
+test:
+	$(HOSTCC) -std=c99 -Wall -Wextra -Werror -o safedisc_core_test safedisc_core.c safedisc_core_test.c
+	./safedisc_core_test
+	rm -f safedisc_core_test
+
 clean:
+	rm -f safedisc_core_test
 	rm -f $(TARGET) *.o *.res
 
-.PHONY: all clean
+.PHONY: all clean test

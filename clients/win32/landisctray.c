@@ -23,6 +23,7 @@
 #include <ctype.h>
 #include "http_client.h"
 #include "resource.h"
+#include "safedisc_win.h"
 
 #define MAX_SLOTS    16
 #define MAX_IMAGES   256
@@ -769,6 +770,8 @@ static void show_tray_menu(HWND hWnd) {
     AppendMenuA(hMenu, MF_STRING, IDM_OPEN_MAIN, "Open Library && Rules...");
     AppendMenuA(hMenu, MF_STRING | (g_auto_watch ? MF_CHECKED : 0), IDM_TOGGLE_WATCH, "Process Auto-Mount Watcher");
     AppendMenuA(hMenu, MF_STRING, IDM_DRIVER_CHECK, "Driver && UDF Check...");
+    if (sd_windows_supported() && !sd_installed())
+        AppendMenuA(hMenu, MF_STRING, IDM_SAFEDISC_CHECK, "Check for SafeDisc Games...");
     AppendMenuA(hMenu, MF_STRING, IDM_REFRESH, "Refresh");
     AppendMenuA(hMenu, MF_SEPARATOR, 0, NULL);
     AppendMenuA(hMenu, MF_STRING, IDM_EXIT, "Exit");
@@ -798,6 +801,7 @@ static LRESULT CALLBACK TrayWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
     case WM_TIMER:
         if (wParam == TIMER_WATCHER) {
             poll_processes();
+            sd_check(g_server_url, g_ini_path, SD_CHECK_POLL);
             return 0;
         }
         break;
@@ -815,6 +819,10 @@ static LRESULT CALLBACK TrayWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
         }
         if (id == IDM_DRIVER_CHECK) {
             DialogBoxA(g_hInst, MAKEINTRESOURCEA(IDD_DRIVERS), hWnd, DriversDlgProc);
+            return 0;
+        }
+        if (id == IDM_SAFEDISC_CHECK) {
+            sd_check(g_server_url, g_ini_path, SD_CHECK_MANUAL);
             return 0;
         }
         if (id == IDM_REFRESH) {
@@ -844,6 +852,7 @@ static LRESULT CALLBACK TrayWndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM l
     }
 
     case WM_DESTROY: {
+        sd_shutdown();
         NOTIFYICONDATAA nid;
         memset(&nid, 0, sizeof(nid));
         nid.cbSize = sizeof(nid);
@@ -984,6 +993,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR lpCmdLine, int nCmdSh
     if (build_driver_report(report, sizeof(report)) != 0) {
         DialogBoxA(g_hInst, MAKEINTRESOURCEA(IDD_DRIVERS), g_hTrayWnd, DriversDlgProc);
     }
+
+    sd_check(g_server_url, g_ini_path, SD_CHECK_START);
 
     while (GetMessageA(&msg, NULL, 0, 0)) {
         if (g_hMainDlg && IsDialogMessageA(g_hMainDlg, &msg)) continue;

@@ -61,6 +61,8 @@ Usage:
   landiscd slot list|load|eject ...          control slots of a running server via its API
   landiscd smbconf [--config landisc.yaml]   print the generated smb.conf
   landiscd config check [--config file]      validate config and print it
+  landiscd fetch-safediscshim [--config file] [--dir directory]
+                                            fetch the verified SafeDiscShim installer and source
   landiscd healthcheck [--url URL]           exit 0 if the HTTP server answers
   landiscd version
 `, version)
@@ -86,6 +88,8 @@ func main() {
 			args = args[1:]
 		}
 		err = runConfigCheck(args)
+	case "fetch-safediscshim":
+		err = runFetchSafeDiscShim(args)
 	case "healthcheck":
 		err = runHealth(args)
 	case "slot", "slots":
@@ -257,7 +261,8 @@ func runServe(args []string) error {
 	started := time.Now()
 	if cfg.HTTP.Enabled {
 		ws := &web.Server{
-			Mgr: m, Engine: eng, AllowGetActions: cfg.Control.AllowGetActions,
+			SafeDiscShimDir: safeDiscShimDir(cfg),
+			Mgr:             m, Engine: eng, AllowGetActions: cfg.Control.AllowGetActions,
 			LegacyCharset: cfg.HTTP.LegacyCharset, RawImages: cfg.HTTP.RawImages,
 			Password: cfg.Control.Password, Started: started, Version: version, Log: log,
 			Boot: bootStore, Apps: appStore, InstallSlot: cfg.InstallSlot(), IQNPrefix: cfg.ISCSI.TargetIQN,

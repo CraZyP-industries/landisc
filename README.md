@@ -208,7 +208,13 @@ go test -race ./...
 go build ./cmd/landiscd
 ```
 
+## Optional SafeDiscShim for Windows 10 and 11
+
+The server's /clients/ page offers the separate SafeDiscShim compatibility tool. The Windows tray client asks before downloading or installing it. See [SafeDiscShim](docs/safediscshim.md) for limitations and setup.
+
 ## License
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for separate third-party software.
 
 MIT. See [LICENSE](LICENSE). Copyright (c) 2026 CraZyP Industries LLC.
 

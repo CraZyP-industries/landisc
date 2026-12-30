@@ -52,6 +52,7 @@ iscsi:
   listen: ":3260"
   target_iqn: iqn.2026-12.productions.crazyp.landisc
   eject_delay: 2s            # reserved for a brief offline gap on swap
+  advertise: ""               # optional host or host:port announced in SendTargets (for NAT or port forwarding)
 
 netdrive:
   enabled: false             # optional mTCP NetDrive UDP server for MS-DOS and Windows 3.1

@@ -63,8 +63,13 @@ type Server struct {
 	Listen     string
 	TargetIQN  string // prefix, default iqn.2026-12.productions.crazyp.landisc
 	EjectDelay time.Duration
-	Log        *slog.Logger
-	Slots      func() []Slot
+	// Advertise, if set, is the host (or host:port) returned in SendTargets
+	// TargetAddress. Use it when the address the target sees on the connection
+	// is not reachable by the initiator, for example QEMU user networking,
+	// where the connection arrives from 127.0.0.1.
+	Advertise string
+	Log       *slog.Logger
+	Slots     func() []Slot
 
 	mu       sync.Mutex
 	gens     map[string]uint64
@@ -356,6 +361,13 @@ func (cn *conn) text(h, data []byte) error {
 		host, port, _ := net.SplitHostPort(cn.c.LocalAddr().String())
 		if host == "" || host == "::" {
 			host = "127.0.0.1"
+		}
+		if adv := strings.TrimSpace(cn.s.Advertise); adv != "" {
+			if ah, ap, err := net.SplitHostPort(adv); err == nil {
+				host, port = ah, ap
+			} else {
+				host = adv
+			}
 		}
 		for _, sl := range cn.s.Slots() {
 			pairs = append(pairs, "TargetName="+cn.s.prefix()+":"+sl.Name)

@@ -98,12 +98,13 @@ static int parse_base_url(const char *url, char *host, int host_sz, int *port,
     return 1;
 }
 
-int http_request(const char *method,
+static int http_request_limited(const char *method,
                  const char *base_url,
                  const char *path,
                  const char *password,
                  const char *json_body,
-                 HttpResponse *resp) {
+                 HttpResponse *resp,
+                 int limit) {
     char host[128], prefix[128], req[1536], auth_hdr[256];
     int port = 80;
     struct hostent *he;
@@ -201,8 +202,9 @@ int http_request(const char *method,
         int n;
         if (raw_len + 2048 >= raw_cap) {
             char *nb;
-            if (raw_cap >= 512 * 1024) break;
+            if (raw_cap >= limit) break;
             raw_cap *= 2;
+            if (raw_cap > limit) raw_cap = limit;
             nb = (char *)realloc(raw, raw_cap);
             if (!nb) break;
             raw = nb;
@@ -239,6 +241,19 @@ int http_request(const char *method,
     resp->body[resp->body_len] = '\0';
     free(raw);
     return 1;
+}
+
+int http_request(const char *method,
+                 const char *base_url,
+                 const char *path,
+                 const char *password,
+                 const char *json_body,
+                 HttpResponse *resp) {
+    return http_request_limited(method, base_url, path, password, json_body, resp, 512 * 1024);
+}
+
+int http_download_installer(const char *base_url, const char *path, HttpResponse *resp) {
+    return http_request_limited("GET", base_url, path, NULL, NULL, resp, 4 * 1024 * 1024);
 }
 
 /* ---- Tiny JSON helpers ---- */

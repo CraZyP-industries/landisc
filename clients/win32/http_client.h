@@ -23,6 +23,9 @@ int  http_request(const char *method,
                   const char *json_body,
                   HttpResponse *resp);
 
+/* Larger download (up to 4 MB), used only for the optional SafeDiscShim installer. */
+int http_download_installer(const char *base_url, const char *path, HttpResponse *resp);
+
 void http_free_response(HttpResponse *resp);
 
 /* Tiny JSON string field extractor: finds "key":"value" inside [start, end). */

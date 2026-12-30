@@ -60,6 +60,7 @@ func (cn *conn) handleReadCD(itt uint32, h, cdb []byte) error {
 	var out []byte
 	for i := int64(0); i < n; i++ {
 		lba := start + i
+		cn.setPosition(lba)
 		sec, audio, ok := cn.sectorSource(d, lba)
 		if !ok {
 			return cn.check(itt, h, 0x03, 0x11, 0x00)
@@ -145,11 +146,18 @@ func (cn *conn) handleReadCD(itt uint32, h, cdb []byte) error {
 			}
 			switch subSel {
 			case 1:
-				out = append(out, sub...)
+				out = append(out, interleaveSub(sub)...)
 			case 2:
-				out = append(out, sub[12:28]...)
+				// MMC-3 Table 152: the twelve stored Q bytes, without
+				// repairing their contents or CRC, followed by padding.
+				out = append(out, sub[12:24]...)
+				pad := [4]byte{}
+				if sub[0]&0x80 != 0 {
+					pad[3] = 0x80
+				}
+				out = append(out, pad[:]...)
 			case 4:
-				out = append(out, sub[24:96]...)
+				out = append(out, interleaveSub(sub)...)
 			}
 		}
 		if bad && mode&recoveryRC == 0 {
@@ -165,13 +173,13 @@ func (cn *conn) handleReadCD(itt uint32, h, cdb []byte) error {
 // synthPW builds deinterleaved PW subchannel bytes from a formatted Q.
 func synthPW(q []byte) []byte {
 	sub := make([]byte, 96)
-	copy(sub[12:28], q)
+	copy(sub[12:24], q[:12])
 	return sub
 }
 
 func synthCookedQ(lba, blocks int64) []byte {
 	q := make([]byte, 16)
-	q[0] = 0x14
+	q[0] = 0x41
 	if lba >= blocks {
 		q[1] = 0xaa
 	} else {
@@ -187,54 +195,3 @@ func synthCookedQ(lba, blocks int64) []byte {
 }
 
 // handleReadSubChannel answers READ SUB-CHANNEL (0x42).
-func (cn *conn) handleReadSubChannel(itt uint32, h, cdb []byte) error {
-	msf := cdb[1]&0x02 != 0
-	subQ := cdb[2]&0x40 != 0
-	format := cdb[3]
-	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
-	_, d := cn.rawDisc()
-	blocks := int64(cn.mediumBlocks())
-	hdr := func(n int) []byte {
-		out := make([]byte, 4)
-		out[1] = 0x15 // audio status: no audio status to report
-		binary.BigEndian.PutUint16(out[2:4], uint16(n))
-		return out
-	}
-	switch format {
-	case 0x01: // CD-ROM current position
-		if !subQ {
-			return cn.dataIn(itt, h, clampAlloc(hdr(0), allocLen), statusGood)
-		}
-		lba := int64(0)
-		var q []byte
-		if d != nil {
-			q = qSub(d, lba)
-		} else {
-			q = synthCookedQ(lba, blocks)
-		}
-		out := append(hdr(12), format, q[0], q[1], q[2])
-		abs := int64(bcdByte(q[7]))*60*75 + int64(bcdByte(q[8]))*75 + int64(bcdByte(q[9])) - 150
-		rel := int64(bcdByte(q[3]))*60*75 + int64(bcdByte(q[4]))*75 + int64(bcdByte(q[5]))
-		ab := make([]byte, 4)
-		rl := make([]byte, 4)
-		if abs < 0 {
-			abs = 0
-		}
-		putTrackAddr(ab, uint32(abs), msf)
-		putTrackAddr(rl, uint32(rel), msf)
-		out = append(out, ab...)
-		out = append(out, rl...)
-		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
-	case 0x02, 0x03: // Media catalog number, ISRC: none recorded
-		out := append(hdr(20), format, 0, 0, 0)
-		if format == 0x03 {
-			t := cdb[6]
-			out = append(out, 0x14, t)
-		} else {
-			out = append(out, 0, 0)
-		}
-		out = append(out, make([]byte, 16)...)
-		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
-	}
-	return cn.check(itt, h, 0x05, 0x24, 0x00)
-}

@@ -37,7 +37,14 @@ func adrCtl(t rawdisc.Track) byte { return 0x10 | (t.Control & 0x0f) }
 func (cn *conn) rawTOC(itt uint32, h, cdb []byte) (bool, error) {
 	ts, lead, multi := cn.cookedTracks()
 	if !multi {
-		return false, nil
+		_, d := cn.rawDisc()
+		format := cdb[2] & 0x0f
+		if format == 0 && cdb[9]>>6 != 0 {
+			format = cdb[9] >> 6
+		}
+		if format != 2 || d == nil || d.Base() != 0 || len(d.CCDTOC()) == 0 {
+			return false, nil
+		}
 	}
 	msf := (cdb[1] & 0x02) != 0
 	format := cdb[2] & 0x0f
@@ -50,6 +57,33 @@ func (cn *conn) rawTOC(itt uint32, h, cdb []byte) (bool, error) {
 	sessions := ts[len(ts)-1].Session
 	if sessions < 1 {
 		sessions = 1
+	}
+	if format == 0x02 {
+		if _, d := cn.rawDisc(); d != nil && d.Base() == 0 {
+			if stored := d.CCDTOC(); len(stored) > 0 {
+				lastSession := sessions
+				for _, e := range stored {
+					if int(e[0]) > lastSession {
+						lastSession = int(e[0])
+					}
+				}
+				out := []byte{0, 0, 1, byte(lastSession)}
+				found := startTrack == 0
+				for _, e := range stored {
+					if e[0] == startTrack {
+						found = true
+					}
+					if e[0] >= startTrack {
+						out = append(out, e[:]...)
+					}
+				}
+				if !found {
+					return true, cn.check(itt, h, 0x05, 0x24, 0x00)
+				}
+				binary.BigEndian.PutUint16(out[0:2], uint16(len(out)-2))
+				return true, cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+			}
+		}
 	}
 	switch format {
 	case 0x00:

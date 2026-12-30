@@ -195,7 +195,7 @@ func TestRawReadCD(t *testing.T) {
 	if h[3] != statusGood || len(d) != 20 || !bytes.Equal(d[:4], rc.raw[4][12:16]) {
 		t.Fatalf("READ CD header+Q status %x data %x", h[3], d)
 	}
-	if d[4] != 0x14 || d[5] != 1 || d[6] != 1 {
+	if d[4] != 0x41 || d[5] != 1 || d[6] != 1 {
 		t.Fatalf("Q %x", d[4:])
 	}
 	// C2 error field: the bad sector fails by default.

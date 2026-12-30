@@ -4,7 +4,9 @@
  * Loaded into a game process by landisc-sdc-launch.exe, only after the user
  * agrees. It watches calls to DeviceIoControl and NtDeviceIoControlFile by
  * patching import tables (IAT) of modules loaded in the process, and writes
- * a log of the requests it sees.
+ * a log of the requests it sees. It also logs opens of the secdrv device
+ * (CreateFileA/W, NtCreateFile, NtOpenFile) and hands its wrappers to
+ * programs that look these functions up with GetProcAddress.
  *
  * It NEVER changes a call's result, buffers or status. It cannot make a
  * SafeDisc game start: the reply formats of secdrv.sys are not documented
@@ -26,7 +28,7 @@
 #include "sdc_protocol.h"
 #include "sdc_policy.h"
 
-#define SDC_VERSION "0.0.1-experimental"
+#define SDC_VERSION "0.0.2-experimental"
 #define SDC_MAX_DUMP 64u
 
 typedef BOOL(WINAPI *DeviceIoControl_fn)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
@@ -43,6 +45,28 @@ static char log_path[MAX_PATH];
 static volatile LONG mode = SDC_MODE_OBSERVE;
 static volatile LONG seq = 0;
 static volatile LONG hooks_installed = 0;
+
+typedef HANDLE(WINAPI *CreateFileA_fn)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+typedef HANDLE(WINAPI *CreateFileW_fn)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
+typedef FARPROC(WINAPI *GetProcAddress_fn)(HMODULE, LPCSTR);
+typedef struct { USHORT Length; USHORT MaximumLength; PWSTR Buffer; } USTR_;
+typedef struct { ULONG Length; HANDLE RootDirectory; USTR_ *ObjectName; ULONG Attributes; PVOID SecurityDescriptor; PVOID SecurityQualityOfService; } OBJATTR_;
+typedef NTSTATUS_(NTAPI *NtCreateFile_fn)(PHANDLE, ACCESS_MASK, OBJATTR_ *, IO_STATUS_BLOCK_ *,
+                                         PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+typedef NTSTATUS_(NTAPI *NtOpenFile_fn)(PHANDLE, ACCESS_MASK, OBJATTR_ *, IO_STATUS_BLOCK_ *, ULONG, ULONG);
+
+static CreateFileA_fn real_CreateFileA = NULL;
+static CreateFileW_fn real_CreateFileW = NULL;
+static NtCreateFile_fn real_NtCreateFile = NULL;
+static NtOpenFile_fn real_NtOpenFile = NULL;
+static GetProcAddress_fn real_GetProcAddress = NULL;
+
+/* Handles opened on the secdrv device, so IOCTL logs can say which device
+ * a request went to. Small fixed table; oldest entries are reused. */
+#define SDC_MAX_HANDLES 32
+static HANDLE sec_handles[SDC_MAX_HANDLES];
+static LONG sec_handle_next = 0;
+static CRITICAL_SECTION handle_lock;
 
 /* ---------- logging ---------- */
 
@@ -138,30 +162,122 @@ static sdc_mode detect_mode(void)
     return sdc_choose_mode(&env);
 }
 
+/* ---------- device name tracking ---------- */
+
+static int contains_secdrv_a(const char *s)
+{
+    size_t i;
+    if (!s) return 0;
+    for (i = 0; s[i]; i++) {
+        const char *n = "secdrv";
+        size_t j;
+        for (j = 0; n[j]; j++) {
+            char c = s[i + j];
+            if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+            if (c != n[j]) break;
+        }
+        if (!n[j]) return 1;
+    }
+    return 0;
+}
+
+static int contains_secdrv_w(const WCHAR *s, size_t chars)
+{
+    size_t i;
+    if (!s) return 0;
+    for (i = 0; i < chars && s[i]; i++) {
+        const WCHAR *n = L"secdrv";
+        size_t j;
+        for (j = 0; n[j]; j++) {
+            WCHAR c = (i + j < chars) ? s[i + j] : 0;
+            if (c >= L'A' && c <= L'Z') c = (WCHAR)(c + 32);
+            if (c != n[j]) break;
+        }
+        if (!n[j]) return 1;
+    }
+    return 0;
+}
+
+static void remember_handle(HANDLE h)
+{
+    LONG i;
+    if (h == NULL || h == INVALID_HANDLE_VALUE) return;
+    EnterCriticalSection(&handle_lock);
+    for (i = 0; i < SDC_MAX_HANDLES; i++)
+        if (sec_handles[i] == h) { LeaveCriticalSection(&handle_lock); return; }
+    sec_handles[sec_handle_next % SDC_MAX_HANDLES] = h;
+    sec_handle_next++;
+    LeaveCriticalSection(&handle_lock);
+}
+
+static void forget_handle(HANDLE h)
+{
+    int i;
+    EnterCriticalSection(&handle_lock);
+    for (i = 0; i < SDC_MAX_HANDLES; i++)
+        if (sec_handles[i] == h) sec_handles[i] = NULL;
+    LeaveCriticalSection(&handle_lock);
+}
+
+static int is_sec_handle(HANDLE h)
+{
+    int i, found = 0;
+    EnterCriticalSection(&handle_lock);
+    for (i = 0; i < SDC_MAX_HANDLES; i++)
+        if (h && sec_handles[i] == h) { found = 1; break; }
+    LeaveCriticalSection(&handle_lock);
+    return found;
+}
+
+static void log_open(const char *api, const char *path, HANDLE h, int ok, DWORD err)
+{
+    char line[512];
+    LONG n;
+    if (mode == SDC_MODE_PASSIVE) return;
+    n = InterlockedIncrement(&seq);
+    snprintf(line, sizeof line, "#%ld %s path=%s secdrv=%d ok=%d err=%lu handle=%p",
+             (long)n, api, path ? path : "-", path ? contains_secdrv_a(path) : 0, ok,
+             (unsigned long)err, (void *)h);
+    log_line(line);
+}
+
+static void wide_to_utf8(const WCHAR *w, size_t chars, char *dst, size_t dst_sz)
+{
+    int n;
+    dst[0] = 0;
+    if (!w) return;
+    n = WideCharToMultiByte(CP_UTF8, 0, w, (int)chars, dst, (int)dst_sz - 1, NULL, NULL);
+    if (n < 0) n = 0;
+    dst[n] = 0;
+}
+
 /* ---------- hooks ---------- */
 
-static void record(const char *api, DWORD code, const void *in, DWORD in_len,
+static void record(const char *api, HANDLE h, DWORD code, const void *in_before, const void *in, DWORD in_len,
                    const void *out, DWORD out_len, int ok, DWORD err, ULONG_PTR info)
 {
     sdc_request r;
-    char inhex[SDC_MAX_DUMP * 2 + 8], outhex[SDC_MAX_DUMP * 2 + 8], line[512];
+    char inhex[SDC_MAX_DUMP * 2 + 8], beforehex[SDC_MAX_DUMP * 2 + 8], outhex[SDC_MAX_DUMP * 2 + 8], line[900];
     LONG n;
+    int sech;
     if (mode == SDC_MODE_PASSIVE) return;
-    sdc_classify(code, in, in_len, &r);
+    sdc_classify(code, in_before ? in_before : in, in_len, &r);
+    sech = is_sec_handle(h);
     /* Log every secdrv request, plus any other IOCTL code, so unknown
      * secdrv codes (if any exist) are not missed. Other codes are logged
      * without buffer contents. */
     n = InterlockedIncrement(&seq);
-    if (sdc_is_secdrv_request(r.kind)) {
+    if (sdc_is_secdrv_request(r.kind) || sech) {
+        hex_dump(beforehex, sizeof beforehex, in_before, in_len);
         hex_dump(inhex, sizeof inhex, in, in_len);
         hex_dump(outhex, sizeof outhex, out, out_len);
-        snprintf(line, sizeof line, "#%ld %s ioctl=0x%08lx kind=%s type=%s0x%08lx in_len=%lu out_len=%lu ok=%d err=%lu info=%lu in=%s out_after=%s",
-                 (long)n, api, (unsigned long)code, sdc_kind_name(r.kind), r.type_present ? "" : "n/a:",
+        snprintf(line, sizeof line, "#%ld %s handle=%p secdrv_handle=%d ioctl=0x%08lx kind=%s type=%s0x%08lx in_len=%lu out_len=%lu ok=%d err=%lu info=%lu in_before=%s in_after=%s out_after=%s",
+                 (long)n, api, (void *)h, sech, (unsigned long)code, sdc_kind_name(r.kind), r.type_present ? "" : "n/a:",
                  (unsigned long)r.type, (unsigned long)in_len, (unsigned long)out_len, ok,
-                 (unsigned long)err, (unsigned long)info, inhex, outhex);
+                 (unsigned long)err, (unsigned long)info, beforehex, inhex, outhex);
     } else {
-        snprintf(line, sizeof line, "#%ld %s ioctl=0x%08lx kind=not-secdrv in_len=%lu out_len=%lu ok=%d err=%lu",
-                 (long)n, api, (unsigned long)code, (unsigned long)in_len, (unsigned long)out_len, ok, (unsigned long)err);
+        snprintf(line, sizeof line, "#%ld %s handle=%p ioctl=0x%08lx kind=not-secdrv in_len=%lu out_len=%lu ok=%d err=%lu",
+                 (long)n, api, (void *)h, (unsigned long)code, (unsigned long)in_len, (unsigned long)out_len, ok, (unsigned long)err);
     }
     log_line(line);
 }
@@ -169,10 +285,16 @@ static void record(const char *api, DWORD code, const void *in, DWORD in_len,
 static BOOL WINAPI hook_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_len,
                                         LPVOID out, DWORD out_len, LPDWORD ret, LPOVERLAPPED ov)
 {
-    BOOL ok = real_DeviceIoControl(h, code, in, in_len, out, out_len, ret, ov);
-    DWORD err = GetLastError();
+    unsigned char before[SDC_MAX_DUMP];
+    DWORD blen = in_len < SDC_MAX_DUMP ? in_len : SDC_MAX_DUMP;
+    BOOL ok;
+    DWORD err;
+    /* The driver can change the input buffer (METHOD_NEITHER), so keep a copy. */
+    if (in && blen) memcpy(before, in, blen);
+    ok = real_DeviceIoControl(h, code, in, in_len, out, out_len, ret, ov);
+    err = GetLastError();
     /* Overlapped calls may not have finished; record what is there. */
-    record("DeviceIoControl", code, in, in_len, out, out_len, ok ? 1 : 0, ok ? 0 : err, ret ? *ret : 0);
+    record("DeviceIoControl", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, ok ? 1 : 0, ok ? 0 : err, ret ? *ret : 0);
     SetLastError(err);
     return ok;
 }
@@ -180,12 +302,133 @@ static BOOL WINAPI hook_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD i
 static NTSTATUS_ NTAPI hook_NtDeviceIoControlFile(HANDLE h, HANDLE ev, PVOID apc, PVOID ctx, IO_STATUS_BLOCK_ *iosb,
                                                  ULONG code, PVOID in, ULONG in_len, PVOID out, ULONG out_len)
 {
-    NTSTATUS_ st = real_NtDeviceIoControlFile(h, ev, apc, ctx, iosb, code, in, in_len, out, out_len);
-    DWORD err = GetLastError();
-    record("NtDeviceIoControlFile", code, in, in_len, out, out_len, st >= 0 ? 1 : 0, (DWORD)st,
+    unsigned char before[SDC_MAX_DUMP];
+    ULONG blen = in_len < SDC_MAX_DUMP ? in_len : SDC_MAX_DUMP;
+    NTSTATUS_ st;
+    DWORD err;
+    if (in && blen) memcpy(before, in, blen);
+    st = real_NtDeviceIoControlFile(h, ev, apc, ctx, iosb, code, in, in_len, out, out_len);
+    err = GetLastError();
+    record("NtDeviceIoControlFile", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, st >= 0 ? 1 : 0, (DWORD)st,
            iosb ? iosb->Information : 0);
     SetLastError(err);
     return st;
+}
+
+/* ----- open / close hooks ----- */
+
+typedef BOOL(WINAPI *CloseHandle_fn)(HANDLE);
+static CloseHandle_fn real_CloseHandle = NULL;
+
+static HANDLE WINAPI hook_CreateFileA(LPCSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                                     DWORD disp, DWORD flags, HANDLE tmpl)
+{
+    HANDLE h = real_CreateFileA(name, acc, share, sa, disp, flags, tmpl);
+    DWORD err = GetLastError();
+    if (contains_secdrv_a(name)) {
+        if (h != INVALID_HANDLE_VALUE) remember_handle(h);
+        log_open("CreateFileA", name, h, h != INVALID_HANDLE_VALUE, h != INVALID_HANDLE_VALUE ? 0 : err);
+    }
+    SetLastError(err);
+    return h;
+}
+
+static HANDLE WINAPI hook_CreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                                     DWORD disp, DWORD flags, HANDLE tmpl)
+{
+    HANDLE h = real_CreateFileW(name, acc, share, sa, disp, flags, tmpl);
+    DWORD err = GetLastError();
+    if (name && contains_secdrv_w(name, wcslen(name))) {
+        char path[300];
+        wide_to_utf8(name, wcslen(name), path, sizeof path);
+        if (h != INVALID_HANDLE_VALUE) remember_handle(h);
+        log_open("CreateFileW", path, h, h != INVALID_HANDLE_VALUE, h != INVALID_HANDLE_VALUE ? 0 : err);
+    }
+    SetLastError(err);
+    return h;
+}
+
+static void log_native_open(const char *api, OBJATTR_ *oa, PHANDLE out, NTSTATUS_ st)
+{
+    if (!oa || !oa->ObjectName || !oa->ObjectName->Buffer) return;
+    if (contains_secdrv_w(oa->ObjectName->Buffer, oa->ObjectName->Length / sizeof(WCHAR))) {
+        char path[300];
+        HANDLE h = (st >= 0 && out) ? *out : NULL;
+        wide_to_utf8(oa->ObjectName->Buffer, oa->ObjectName->Length / sizeof(WCHAR), path, sizeof path);
+        if (h) remember_handle(h);
+        log_open(api, path, h, st >= 0, (DWORD)st);
+    }
+}
+
+static NTSTATUS_ NTAPI hook_NtCreateFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ *oa, IO_STATUS_BLOCK_ *iosb,
+                                        PLARGE_INTEGER as, ULONG fa, ULONG share, ULONG disp, ULONG opt,
+                                        PVOID ea, ULONG ealen)
+{
+    NTSTATUS_ st = real_NtCreateFile(out, acc, oa, iosb, as, fa, share, disp, opt, ea, ealen);
+    DWORD err = GetLastError();
+    log_native_open("NtCreateFile", oa, out, st);
+    SetLastError(err);
+    return st;
+}
+
+static NTSTATUS_ NTAPI hook_NtOpenFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ *oa, IO_STATUS_BLOCK_ *iosb,
+                                      ULONG share, ULONG opt)
+{
+    NTSTATUS_ st = real_NtOpenFile(out, acc, oa, iosb, share, opt);
+    DWORD err = GetLastError();
+    log_native_open("NtOpenFile", oa, out, st);
+    SetLastError(err);
+    return st;
+}
+
+static BOOL WINAPI hook_CloseHandle(HANDLE h)
+{
+    if (is_sec_handle(h)) {
+        char line[160];
+        LONG n = InterlockedIncrement(&seq);
+        snprintf(line, sizeof line, "#%ld CloseHandle handle=%p secdrv_handle=1", (long)n, (void *)h);
+        log_line(line);
+        forget_handle(h);
+    }
+    return real_CloseHandle(h);
+}
+
+/* ----- GetProcAddress hook: hand out our wrappers for calls resolved at run time ----- */
+
+static FARPROC WINAPI hook_GetProcAddress(HMODULE m, LPCSTR name)
+{
+    FARPROC p = real_GetProcAddress(m, name);
+    DWORD err = GetLastError();
+    if (p && name && ((ULONG_PTR)name >> 16) != 0) {
+        FARPROC w = NULL;
+        if (strcmp(name, "DeviceIoControl") == 0 && real_DeviceIoControl) {
+            if ((void *)p == (void *)real_DeviceIoControl || (void *)p == (void *)hook_DeviceIoControl)
+                w = (FARPROC)(void *)hook_DeviceIoControl;
+        } else if (strcmp(name, "NtDeviceIoControlFile") == 0 || strcmp(name, "ZwDeviceIoControlFile") == 0) {
+            if (!real_NtDeviceIoControlFile) real_NtDeviceIoControlFile = (NtDeviceIoControlFile_fn)(void *)p;
+            w = (FARPROC)(void *)hook_NtDeviceIoControlFile;
+        } else if (strcmp(name, "CreateFileA") == 0 && real_CreateFileA) {
+            w = (FARPROC)(void *)hook_CreateFileA;
+        } else if (strcmp(name, "CreateFileW") == 0 && real_CreateFileW) {
+            w = (FARPROC)(void *)hook_CreateFileW;
+        } else if (strcmp(name, "NtCreateFile") == 0 || strcmp(name, "ZwCreateFile") == 0) {
+            if (!real_NtCreateFile) real_NtCreateFile = (NtCreateFile_fn)(void *)p;
+            w = (FARPROC)(void *)hook_NtCreateFile;
+        } else if (strcmp(name, "NtOpenFile") == 0 || strcmp(name, "ZwOpenFile") == 0) {
+            if (!real_NtOpenFile) real_NtOpenFile = (NtOpenFile_fn)(void *)p;
+            w = (FARPROC)(void *)hook_NtOpenFile;
+        }
+        if (w) {
+            char line[200];
+            LONG n = InterlockedIncrement(&seq);
+            snprintf(line, sizeof line, "#%ld GetProcAddress %s -> observer wrapper", (long)n, name);
+            log_line(line);
+            SetLastError(err);
+            return w;
+        }
+    }
+    SetLastError(err);
+    return p;
 }
 
 static int strieq(const char *a, const char *b)
@@ -239,12 +482,32 @@ static int hook_module(HMODULE mod, HMODULE self)
             IMAGE_IMPORT_BY_NAME *bn;
             if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal)) continue;
             bn = (IMAGE_IMPORT_BY_NAME *)(base + names->u1.AddressOfData);
-            if (is_k32 && strcmp((const char *)bn->Name, "DeviceIoControl") == 0) {
-                if (!real_DeviceIoControl) real_DeviceIoControl = (DeviceIoControl_fn)iat->u1.Function;
-                patched += patch_slot((ULONG_PTR *)&iat->u1.Function, (void *)hook_DeviceIoControl);
-            } else if (is_ntdll && strcmp((const char *)bn->Name, "NtDeviceIoControlFile") == 0) {
-                if (!real_NtDeviceIoControlFile) real_NtDeviceIoControlFile = (NtDeviceIoControlFile_fn)iat->u1.Function;
-                patched += patch_slot((ULONG_PTR *)&iat->u1.Function, (void *)hook_NtDeviceIoControlFile);
+            const char *nm = (const char *)bn->Name;
+            ULONG_PTR *slot = (ULONG_PTR *)&iat->u1.Function;
+            if (is_k32 && strcmp(nm, "DeviceIoControl") == 0) {
+                if (!real_DeviceIoControl) real_DeviceIoControl = (DeviceIoControl_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_DeviceIoControl);
+            } else if (is_ntdll && (strcmp(nm, "NtDeviceIoControlFile") == 0 || strcmp(nm, "ZwDeviceIoControlFile") == 0)) {
+                if (!real_NtDeviceIoControlFile) real_NtDeviceIoControlFile = (NtDeviceIoControlFile_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_NtDeviceIoControlFile);
+            } else if (is_k32 && strcmp(nm, "CreateFileA") == 0) {
+                if (!real_CreateFileA) real_CreateFileA = (CreateFileA_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_CreateFileA);
+            } else if (is_k32 && strcmp(nm, "CreateFileW") == 0) {
+                if (!real_CreateFileW) real_CreateFileW = (CreateFileW_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_CreateFileW);
+            } else if (is_k32 && strcmp(nm, "GetProcAddress") == 0) {
+                if (!real_GetProcAddress) real_GetProcAddress = (GetProcAddress_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_GetProcAddress);
+            } else if (is_k32 && strcmp(nm, "CloseHandle") == 0) {
+                if (!real_CloseHandle) real_CloseHandle = (CloseHandle_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_CloseHandle);
+            } else if (is_ntdll && (strcmp(nm, "NtCreateFile") == 0 || strcmp(nm, "ZwCreateFile") == 0)) {
+                if (!real_NtCreateFile) real_NtCreateFile = (NtCreateFile_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_NtCreateFile);
+            } else if (is_ntdll && (strcmp(nm, "NtOpenFile") == 0 || strcmp(nm, "ZwOpenFile") == 0)) {
+                if (!real_NtOpenFile) real_NtOpenFile = (NtOpenFile_fn)*slot;
+                patched += patch_slot(slot, (void *)hook_NtOpenFile);
             }
         }
     }
@@ -273,6 +536,12 @@ static void resolve_real(void)
     HMODULE n = GetModuleHandleA("ntdll.dll");
     if (!real_DeviceIoControl && k) real_DeviceIoControl = (DeviceIoControl_fn)(void *)GetProcAddress(k, "DeviceIoControl");
     if (!real_NtDeviceIoControlFile && n) real_NtDeviceIoControlFile = (NtDeviceIoControlFile_fn)(void *)GetProcAddress(n, "NtDeviceIoControlFile");
+    if (!real_CreateFileA && k) real_CreateFileA = (CreateFileA_fn)(void *)GetProcAddress(k, "CreateFileA");
+    if (!real_CreateFileW && k) real_CreateFileW = (CreateFileW_fn)(void *)GetProcAddress(k, "CreateFileW");
+    if (!real_CloseHandle && k) real_CloseHandle = (CloseHandle_fn)(void *)GetProcAddress(k, "CloseHandle");
+    if (!real_GetProcAddress && k) real_GetProcAddress = (GetProcAddress_fn)(void *)GetProcAddress(k, "GetProcAddress");
+    if (!real_NtCreateFile && n) real_NtCreateFile = (NtCreateFile_fn)(void *)GetProcAddress(n, "NtCreateFile");
+    if (!real_NtOpenFile && n) real_NtOpenFile = (NtOpenFile_fn)(void *)GetProcAddress(n, "NtOpenFile");
 }
 
 static DWORD WINAPI worker(LPVOID param)
@@ -306,6 +575,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         g_self = inst;
         DisableThreadLibraryCalls(inst);
         InitializeCriticalSection(&log_lock);
+        InitializeCriticalSection(&handle_lock);
         setup_log_path(inst);
         /* Hook the program's own import table now, before its first
          * instruction runs, so early requests are not missed. Walking one

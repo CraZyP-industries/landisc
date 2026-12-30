@@ -32,6 +32,12 @@ No Microsoft or Macrovision binaries were downloaded, inspected or added.
 | 8 | file.net, "Is secdrv.sys safe?", https://www.file.net/process/secdrv.sys.html | Background: secdrv.sys is the Macrovision SafeDisc driver, and Microsoft excluded it in September 2015. |
 | 9 | Microsoft Windows API documentation (general knowledge of documented APIs) | `DeviceIoControl`, `NtDeviceIoControlFile`, `CreateRemoteThread` + `LoadLibraryW` loading, import tables, registry uninstall keys. |
 
+## Own observations
+
+| # | Source | What came from it |
+|---|---|---|
+| 10 | Black-box runs of our own test programs (`tools/sdc_blackbox.c`, `sdc_observe2.c`, `sdc_observe3.c`, `sdc_probe.c`) against the secdrv.sys that ships with Windows XP SP3, on a test VM, Dec 30, 2026 | Device name `\\.\SecDrv` -> `\Device\Secdrv`. 64-byte buffers. Success and error 31 behaviour. The 0x96 reply block. The 0x97 change controlled by the DWORD at offset 12. Input buffer also receives the reply. Details in `docs/safedisc-compat.md`. User mode only; no disassembly. |
+
 ## Not used, on purpose
 
 - A 2022 technical paper on reverse engineering SafeDisc 1.06-1.11 (linked from GBAtemp) was downloaded to see whether it describes the driver interface. Its stated goal is removing the protection and dumping decrypted code, so it was not used as a source for anything here.

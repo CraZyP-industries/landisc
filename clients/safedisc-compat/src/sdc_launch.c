@@ -22,7 +22,7 @@
 
 #include "sdc_policy.h"
 
-#define SDC_VERSION "0.0.1-experimental"
+#define SDC_VERSION "0.0.2-experimental"
 
 static int uninstall_has_safediscshim(HKEY root, REGSAM extra)
 {

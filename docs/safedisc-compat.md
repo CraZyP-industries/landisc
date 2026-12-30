@@ -1,6 +1,6 @@
 # LanDisc's own SafeDisc compatibility shim (design, experimental)
 
-Status: **experimental first milestone**. The code in
+Status: **experimental**. The code in
 [`clients/safedisc-compat/`](../clients/safedisc-compat/) can watch and record
 the requests a program sends to the SafeDisc driver. It cannot answer them
 yet, so it does not make any game start. It is not connected to the tray
@@ -43,6 +43,83 @@ layout, the tag location, reply contents and status codes, the 0x97
 transform, and whether other IOCTLs exist. Because of that, **this version
 never builds a reply**. Guessing replies and presenting them as correct
 would be worse than recording what real games ask for.
+
+## Observed on Windows XP SP3 with its own secdrv.sys
+
+These results come from black-box observation only: our own user-mode test
+programs sent ordinary requests to the driver that ships with XP SP3, on a
+test VM, and recorded what came back. No driver or game code was
+disassembled. The observation programs are
+`clients/safedisc-compat/tools/sdc_blackbox.c`, `sdc_observe2.c` and
+`sdc_observe3.c`.
+
+### Verified on that VM
+
+- `secdrv.sys` is present in `C:\WINDOWS\system32\drivers`. The `Secdrv`
+  service is a demand-start kernel driver. It was stopped after boot and
+  started with `StartService`.
+- While the driver is stopped, opening `\\.\SecDrv` fails with error 2
+  (file not found). After it starts, the open succeeds.
+- `QueryDosDevice("SecDrv")` returns `\Device\Secdrv`. `\\.\SecDrv`,
+  `\\.\SECDRV`, `\\.\secdrv` and `\\.\Global\SecDrv` all open.
+- Successful requests return TRUE from `DeviceIoControl`, with 64 bytes
+  returned. Failed requests return FALSE with error 31
+  (`ERROR_GEN_FAILURE`), and the output buffer is left unchanged.
+- Both the input and output buffers must be 64 bytes. For 0x96, input
+  lengths of 8, 16 and 32, and output lengths of 16, 32 and 256, all failed
+  with error 31.
+- The driver writes its reply into the input buffer as well as the output
+  buffer. After a successful call the two are identical.
+- `NtDeviceIoControlFile` with IOCTL `0xCA002813` and type 0x96 succeeds
+  with status 0 and information 64.
+- **0x96**: succeeds and writes 24 bytes at offset 0x10:
+  `01 00 f6 bb 42 8b 96 63 f2 43 56 2b c2 1b 36 13 b2 13 xx xx 10 00 00 00`.
+  The first 16 bytes and the last 4 bytes were the same on every call. The
+  two bytes `xx xx` (offsets 0x22-0x23) changed between calls, for example
+  `00 00`, `3f 00`, `45 00`, `6c 00`, `70 00`. Bytes 0x00-0x0F are returned
+  as sent.
+- **0x96 input checks**: setting the DWORD at offset 12 to `0xFFFFFFFF`
+  failed with error 31. Other values tried at offsets 0, 8 and 12
+  succeeded.
+- **0x97** with the DWORD at offset 12 equal to 0: succeeds and returns the
+  buffer unchanged. This held with a zero context, with the context from
+  0x96, with single bits flipped anywhere in the 0x10-0x27 area, after
+  0x98, from another handle, and from another process. Data bytes from
+  offset 0x28 on were returned unchanged.
+- **0x97** with the DWORD at offset 12 set to 1, 16, 24 or 40: succeeds,
+  and that many bytes starting at offset 0x10 are changed. The number of
+  changed bytes matched the value at offset 12. Bytes outside that range
+  were unchanged.
+- The change made by 0x97 is not a fixed XOR stream: XORing input with
+  output gave a different byte sequence for each length.
+- **0x97** with the DWORD at offset 0 set to 16, 24, 40 or 64 failed with
+  error 31. With 0 or 1 it succeeded.
+- **0x98**: succeeds and returns the buffer unchanged, including with a
+  zero context and when repeated.
+- Types 0x95 and 0x99 fail with error 31.
+- The observer did not change any of these results: the probe printed the
+  same outcomes with and without it.
+
+### Assumed or not yet known
+
+- What the two changing bytes at offsets 0x22-0x23 mean. They may be a
+  tag, a counter, or leftover data. Not determined.
+- The rule behind the 0x97 change. The public research notes call it "some
+  sort of a modified xor encryption routine", but our observations do not
+  show the rule, and we have not tried to work it out from more samples.
+- What a real SafeDisc game sends: which types, which values at offsets 0,
+  8 and 12, and which lengths. Our requests were our own.
+- Whether a game checks the 0x96 block, the 0x97 result, or both.
+- Whether later Windows versions or other secdrv versions behave the same.
+
+### Why there is no responder yet
+
+The replies are only partly clear. The 0x96 reply block and the success
+and failure rules are recorded above, but the 0x97 transform is not
+understood, and we do not yet know what a real game sends or checks. A
+responder built now would have to guess the 0x97 result. So no responder
+is included in this change. The next step is to log a real SafeDisc game
+with the extended observer.
 
 ## How it gets loaded
 
@@ -122,11 +199,16 @@ running.
 
 ## Limits of the observer
 
-- Only import table calls are seen. A program that gets
-  `DeviceIoControl` or `NtDeviceIoControlFile` through `GetProcAddress`, or
-  calls it from a module loaded later through a delay-load, can be missed.
-  Our test program's direct `NtDeviceIoControlFile` call was not logged for
-  this reason.
+- Version 0.0.2 also logs opens of the secdrv device (`CreateFileA/W`,
+  `NtCreateFile`, `NtOpenFile`) and wraps `DeviceIoControl`,
+  `NtDeviceIoControlFile`, `CreateFileA/W`, `NtCreateFile` and `NtOpenFile`
+  when a program looks them up with `GetProcAddress`.
+- Calls made through a delay-load, or resolved by walking export tables
+  without `GetProcAddress`, can still be missed.
+- Once the worker has hooked kernel32, each `DeviceIoControl` call is also
+  logged as the `NtDeviceIoControlFile` call kernel32 makes inside it.
+- The driver changes the input buffer, so the log records the input both
+  before and after the call.
 - Modules loaded after start are scanned once, from a worker thread.
 - The log records the device handle only indirectly; it does not yet record
   the device name. Adding that means also watching `CreateFile`/`NtCreateFile`.
@@ -149,6 +231,15 @@ Done in this milestone (Wine 10.0 on Linux, 32-bit and 64-bit):
    reports it, and the launcher starts the program without the observer.
    `--observe-anyway` loads it again.
 
+Done on Windows XP SP3 (32-bit), in a test VM:
+
+7a. Unit tests: 37 checks, all passing, as a Windows executable.
+7b. Probe, launcher and observer run. Nothing that worked in Wine failed on XP.
+7c. With the driver running, the probe opened `\\.\SecDrv` and got the
+    real replies. The observer logged the open, the `DeviceIoControl`
+    requests, the `GetProcAddress` lookup and the direct
+    `NtDeviceIoControlFile` call, and changed no result.
+
 Still to do:
 
 8. Run steps 3 to 7 on real Windows 10 and 11, 32-bit and 64-bit.
@@ -167,6 +258,7 @@ Still to do:
 
 **Verified**
 
+- On Windows XP SP3, see "Observed on Windows XP SP3" above.
 - The code builds for 32-bit and 64-bit with MinGW-w64, and unit tests pass.
 - Under Wine, the launcher loads the observer after consent, the observer
   logs `DeviceIoControl` requests with IOCTL `0xCA002813` and classifies

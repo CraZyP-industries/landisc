@@ -18,7 +18,7 @@ WINLIBS   = -ladvapi32
 
 PORTABLE = src/sdc_protocol.c src/sdc_policy.c
 
-.PHONY: all test win32 win64 clean
+.PHONY: all test win32 win64 obs-tools clean
 
 all: test win32 win64
 
@@ -43,3 +43,12 @@ win64:
 
 clean:
 	rm -rf build
+
+# Black-box observation tools used on a test VM that has its own secdrv.sys.
+# Not part of any download.
+obs-tools:
+	mkdir -p build/win32
+	$(CC32) $(WINCFLAGS) -Iinclude -o build/win32/sdc-blackbox.exe tools/sdc_blackbox.c src/sdc_protocol.c -ladvapi32 -static-libgcc
+	$(CC32) $(WINCFLAGS) -Iinclude -o build/win32/sdc-observe2.exe tools/sdc_observe2.c -static-libgcc
+	$(CC32) $(WINCFLAGS) -Iinclude -o build/win32/sdc-observe3.exe tools/sdc_observe3.c -static-libgcc
+	$(CC32) $(WINCFLAGS) -Iinclude -o build/win32/test_sdc.exe tests/test_sdc.c $(PORTABLE) -static-libgcc

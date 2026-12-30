@@ -4,8 +4,8 @@ services:
     #   docker compose pull && docker compose up -d   uses the published image
     #   docker compose up --build                     builds from this checkout
     # Pin or override the tag with LANDISC_IMAGE, for example
-    #   LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.4.0
-    image: ${LANDISC_IMAGE:-ghcr.io/crazyp-industries/landisc:0.4}
+    #   LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.5.0
+    image: ${LANDISC_IMAGE:-ghcr.io/crazyp-industries/landisc:0.5}
     build: .
     container_name: landisc
     restart: unless-stopped
@@ -32,7 +32,7 @@ services:
   # Build it locally with: docker compose --profile afp up -d --build
   landisc-afp:
     profiles: ["afp"]
-    image: ${LANDISC_AFP_IMAGE:-ghcr.io/crazyp-industries/landisc-afp:0.4}
+    image: ${LANDISC_AFP_IMAGE:-ghcr.io/crazyp-industries/landisc-afp:0.5}
     # The Dockerfile copies docker/netatalk/afp.conf, so the build context is the repo root.
     build:
       context: .

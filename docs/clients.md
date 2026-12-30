@@ -8,7 +8,7 @@ Use the `_LANDISC` control share or Telnet on port 2323. `LANDISC.BAT` can load 
 
 ### LANDRV.SYS (recommended MS-DOS CD-ROM driver)
 
-`LANDRV.SYS` is the recommended MS-DOS CD-ROM driver for v0.4.0. It is a clean-room MIT driver in [drivers/dos/landrv](../drivers/dos/landrv). It presents a real CD-ROM device to `SHSUCDX` or `MSCDEX` and reads LanDisc slots over the NetDrive server (UDP port 2002) through a Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps show up as a normal media change. Keep `NETDRIVE.SYS` for floppy and disk images.
+`LANDRV.SYS` has been the recommended MS-DOS CD-ROM driver since v0.4.0. It is a clean-room MIT driver in [drivers/dos/landrv](../drivers/dos/landrv). It presents a real CD-ROM device to `SHSUCDX` or `MSCDEX` and reads LanDisc slots over the NetDrive server (UDP port 2002) through a Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps show up as a normal media change. Keep `NETDRIVE.SYS` for floppy and disk images.
 
 The NetDrive server must be enabled (`netdrive.enabled: true`). `LANDRV.SYS` needs a static local IP on the `/L:` option. It does not use DHCP or `MTCP.CFG`.
 
@@ -142,7 +142,7 @@ Live check (Debian 13 guest in QEMU, open-iscsi 2.1.11): `disc1` appeared as `/d
 
 ### Windows 2000 and XP (Microsoft iSCSI Initiator)
 
-See [Windows 2000/XP iSCSI how-to](windows-iscsi.md). Status: live tested on Windows XP SP3 and Windows 2000 SP4 with Microsoft iSCSI Initiator 2.08. On both, `disc1` appeared as a CD-ROM drive, every file matched by SHA-256 (41 on disc A, 26 on disc B), a hot-swap to disc B showed the new disc, an eject showed an empty drive, and a reload of disc A matched again. On Windows 2000 the vendor installer failed in its WMI step and rolled back, so the initiator was installed by hand.
+See [Windows 2000/XP iSCSI how-to](windows-iscsi.md). Status: live tested on Windows XP SP3 and Windows 2000 SP4 with Microsoft iSCSI Initiator 2.08. On both, `disc1` appeared as a CD-ROM drive, every file matched by SHA-256 (41 on disc A, 26 on disc B), a hot-swap to disc B showed the new disc, an eject showed an empty drive, and a reload of disc A matched again. On the first Windows 2000 test machine the vendor installer failed in its WMI step and rolled back, so the initiator was installed by hand. On a fresh Windows 2000 SP4 install the unchanged vendor installer succeeded, including after a reboot.
 
 ## RetroNAS PXE chainload
 

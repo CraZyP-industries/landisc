@@ -39,15 +39,31 @@ iscsi:
 
 ### Windows 2000 installer note
 
-On the Windows 2000 SP4 test VM, the Initiator 2.08 installer (`update\update.exe`) copied its files and then failed while setting up its WMI provider: `iscsiins.log` shows `CompileMOFFile(\x01\x01\iscsihba.mof) failed 0x1`. Setup then rolled everything back. `/quiet` failed earlier with "The parameter is incorrect", and the first quiet run crashed with exit code `0xC0000005`.
+On a fresh Windows 2000 Professional SP4 install, the unchanged Microsoft iSCSI Initiator 2.08 installer succeeded. It was the original packed program, started from its own extracted folder. `iscsiins.log` ends with `iscsi installation succeeded`. After a reboot, and again after a second reboot, the guest showed LanDisc's drive `E:` labelled `LANDISC_A` and read all 41 files with matching SHA-256. The initiator service was running after those reboots, and the persistent logon came back by itself.
 
-The test VM was set up by hand instead, which worked:
+The earlier failure was on a different Windows 2000 SP4 test machine. There the extracted installer was started as `update\update.exe`. `iscsiins.log` shows:
+
+```
+Cannot parse command line update\update.exe to find launch path
+...
+CompileMOFFile(\x01\x01\iscsihba.mof) failed 0x1
+```
+
+Setup then rolled back. `/quiet` failed with "The parameter is incorrect", and one quiet run crashed with exit code `0xC0000005`.
+
+A copy of the clean install was used to try that again. After the initiator was uninstalled, starting the extracted `update\update.exe` by its relative name logged the same `Cannot parse command line update\update.exe to find launch path` line and stopped at `BeginInstallation`. It did not write the `CompileMOFFile` line. After a reboot, starting the same extracted installer by its full path, `d:\init\update\update.exe`, succeeded (`d:\init\update\update.exe launched from directory d:\init`, then `iscsi installation succeeded`).
+
+**Likely cause, not proven:** starting the extracted `update.exe` with a relative path, so it cannot find its own folder. The clean install shows this is not a general Windows 2000 SP4 problem, and it is not caused by the `All Users.WINNT` profile folder, which the clean install also has. The line `Setup has detected that this update is already installed` in `iscsi200.log` also appears on installs that succeed, so it does not mean the install failed.
+
+**What to do:** run the original Initiator 2.08 setup program, or start the extracted `update\update.exe` by its full path. If that still fails, the hand install below still works. It skips the WMI provider. That provider is only used for management through WMI. `iscsicli` and the CD-ROM drive worked without it.
+
+Not tested: double-clicking the original setup program on the machine that failed, Update Rollup 1, initiator 2.07, and whether a relative path always produces the bad `CompileMOFFile` path.
+
+The hand install, used on the first Windows 2000 test machine:
 
 1. Copy `iscsiprt.sys` and `msiscsi.sys` to `%windir%\system32\drivers`, `iscsilog.dll` and the initiator programs and DLLs (`iscsicli.exe`, `iscsiexe.exe`, `iscsicpl.cpl`, `iscsidip.dll`, `iscsidsc.dll`, `iscsipp.dll`, `iscsium.dll`, `iscsiwip.dll`, `iscsiwmi.dll`, `iscsixip.dll`) to `%windir%\system32`, and the `.inf`, `.cat`, `.mof` and `.sys` files plus `iscsilog.dll` to `%windir%\iSCSI`.
 2. Add the root device `Root\iSCSIPrt` and install `%windir%\iSCSI\iscsi.inf` on it (SetupAPI `DIF_REGISTERDEVICE`, then `UpdateDriverForPlugAndPlayDevices`).
 3. Create the `MSiSCSI` service (`%windir%\system32\iscsiexe.exe`, automatic start, depends on `Tcpip`) and start it.
-
-The WMI provider is only used for management through WMI. `iscsicli` and the drive worked without it.
 
 ## Swapping discs
 
@@ -59,7 +75,7 @@ Both guests ran in QEMU with user networking, with `iscsi.advertise: "10.0.2.2:1
 
 | Check | Windows XP SP3 | Windows 2000 SP4 |
 |---|---|---|
-| Initiator 2.08 install | Installed normally | Vendor installer failed and rolled back; installed by hand (see above) |
+| Initiator 2.08 install | Installed normally | First test machine: vendor installer failed and rolled back; installed by hand. Fresh install: unchanged vendor installer succeeded (see above) |
 | Discovery of the portal | Found `disc1`, `disc2`, `install` | Found `disc1`, `disc2`, `install` |
 | Log on to `disc1` | New CD-ROM drive `E:`, label `LANDISC_A` | New CD-ROM drive `E:`, label `LANDISC_A` |
 | Read disc A | 41 of 41 files match | 41 of 41 files match |

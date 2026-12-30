@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.5.0
+
+- iSCSI slots are presented as SCSI MMC CD-ROM/DVD devices, so Windows 2000/XP and Linux can mount them (#25).
+- README updated for v0.4.0 (#26).
+- Default `compose.yml` uses the 0.4 images (#27).
+- Optional separate SafeDiscShim program for Windows 10 and 11, with a downloads page at `/clients/` (#28).
+- Windows XP SP3 and Windows 2000 SP4 live tests of the iSCSI CD-ROM drive, and optional `iscsi.advertise` so SendTargets can return the address clients should use behind NAT (#30).
+- Raw disc reads over iSCSI, including stored read errors for protected discs, plus `docs/protected-discs.md` (#31).
+- Windows 2000 installer note: on a fresh Windows 2000 SP4 install, the unchanged Microsoft iSCSI Initiator 2.08 installer succeeded, and after reboots the LanDisc drive was present and its files matched. The earlier failure is tied to starting the extracted installer by a relative path. That link is likely, not proven.
+- Corrected CD subchannel formats in READ CD; READ SUB-CHANNEL now follows the last read and returns recorded catalog numbers and track codes; full CloneCD table of contents; protection status table (#32).
+- README updated for v0.5.0, and default `compose.yml` uses the 0.5 images.
+
+## v0.4.0
+
+- `LANDRV.SYS`, a clean-room MIT MS-DOS CD-ROM driver. It presents a real CD-ROM device to `MSCDEX`, `SHSUCDX`, or `NWCDEX` and reads LanDisc slots over the read-only NetDrive server (UDP port 2002). This replaces the `NETDRIVE.SYS` CD-ROM path, which hangs on CD reads.
+- Resident size 6,160 bytes, and 0 KB of conventional memory when loaded with `DEVICEHIGH`.
+- Static local IP on the `/L:` option in `CONFIG.SYS`. No DHCP and no `MTCP.CFG`.
+- Disc swaps show up as a normal media change. Optional NetDrive `op 9` Media Status checks on v0.4.0 servers, with fallback to probe reads on v0.3.0 servers. Network waits have a timeout.
+- `LANDISC.EXE` drive control: `LANDISC DRIVE`, `ATTACH <slot>`, `DETACH`, and `REFRESH`.
+- Fix: `LANDISC ATTACH` right after `LANDISC DETACH` no longer raises MS-DOS "Abort, Retry, Fail?".
+
+## v0.3.0
+
+- 79 retro disk image extensions (87 format variants), including optical, PC floppy, Apple II, Classic Mac, Commodore, Amiga, Atari, and flux formats.
+- 124-title disc-required app and game catalog, with auto-mount, `POST /api/v1/apps/detect`, and verified Redump PC and Classic Mac HFS volume labels.
+- Read-only MIT mTCP NetDrive UDP (`:2002`) server for MS-DOS and Windows 3.1. Known issue: stock `NETDRIVE.SYS` hangs on CD-ROM reads.
+- Native client controllers: `LANDISC.EXE` for MS-DOS, `LANDISC16.EXE` for Windows 3.1, `LanDiscTray.exe` for Windows 95 through XP, Classic Mac OS 68k and PowerPC apps, a modern macOS menu bar app, and iOS controller source.
+- Brand polish for CraZyP Productions / CraZyP Industries LLC.
+
 ## v0.2.1
 
 - Pass `VERSION` build arg in the GHCR Docker publish workflow so published images report their release version instead of `0.1.0-mvp`.

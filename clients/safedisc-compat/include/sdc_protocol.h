@@ -22,6 +22,10 @@
  * FILE_ANY_ACCESS, function 0xA04, method METHOD_NEITHER (3). */
 #define SDC_IOCTL_SECDRV 0xCA002813u
 
+/* IOCTL observed from the unmodified Tiberian Sun (SafeDisc 1.11) on
+ * Windows XP SP3. Its buffer layout differs from SDC_IOCTL_SECDRV. */
+#define SDC_IOCTL_SECDRV_EF 0xEF002407u
+
 /* Byte offset in the input buffer of the request "TYPE" field. */
 #define SDC_TYPE_OFFSET 4u
 /* Bytes needed before the TYPE field can be read (offset + 4). */
@@ -42,7 +46,8 @@ typedef enum {
     SDC_REQ_ALLOC,           /* TYPE 0x96 */
     SDC_REQ_USE,             /* TYPE 0x97 */
     SDC_REQ_FREE,            /* TYPE 0x98 */
-    SDC_REQ_UNKNOWN_TYPE     /* our IOCTL, TYPE not documented */
+    SDC_REQ_UNKNOWN_TYPE,    /* our IOCTL, TYPE not documented */
+    SDC_REQ_EF               /* observed 0xEF002407; reply rule unknown */
 } sdc_req_kind;
 
 typedef struct {

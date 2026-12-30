@@ -69,6 +69,40 @@ static void test_classify(void)
     CHECK(strcmp(sdc_kind_name(SDC_REQ_FREE), "secdrv-free(0x98)") == 0);
 }
 
+static void test_observed_game_ioctl(void)
+{
+    unsigned char buf[1300];
+    sdc_request r;
+    uint32_t v = SDC_IOCTL_SECDRV_EF;
+    memset(buf, 0, sizeof buf);
+    CHECK((v >> 16) == 0xEF00);
+    CHECK(((v >> 14) & 3) == 0);
+    CHECK(((v >> 2) & 0xFFF) == 0x901);
+    CHECK((v & 3) == 3);
+
+    put_le32(buf, 1);
+    put_le32(buf + 4, 3);
+    put_le32(buf + 12, 60);
+    CHECK(sdc_classify(v, buf, sizeof buf, &r) == SDC_REQ_EF);
+    CHECK(r.ioctl == v && r.type_present == 1 && r.type == 3);
+    CHECK(sdc_is_secdrv_request(r.kind) == 1);
+    CHECK(strcmp(sdc_kind_name(r.kind), "secdrv-ef002407") == 0);
+
+    /* The same offset does not turn this IOCTL into an older request type. */
+    put_le32(buf + 4, 0x97);
+    CHECK(sdc_classify(v, buf, sizeof buf, &r) == SDC_REQ_EF);
+    CHECK(sdc_classify(SDC_IOCTL_SECDRV, buf, sizeof buf, &r) == SDC_REQ_USE);
+    CHECK(sdc_classify(v, NULL, 0, &r) == SDC_REQ_EF);
+    CHECK(r.type_present == 0 && r.type == 0);
+    CHECK(sdc_classify(v, buf, 7, &r) == SDC_REQ_EF);
+    CHECK(r.type_present == 0);
+    CHECK(sdc_classify(v, buf, sizeof buf, NULL) == SDC_REQ_EF);
+
+    /* Neighbouring codes and CD-ROM pass-through are not this interface. */
+    CHECK(sdc_classify(v + 4, buf, sizeof buf, &r) == SDC_REQ_NOT_SECDRV);
+    CHECK(sdc_classify(0x0004D014u, buf, sizeof buf, &r) == SDC_REQ_NOT_SECDRV);
+}
+
 static void test_policy(void)
 {
     sdc_env e;
@@ -103,6 +137,7 @@ int main(void)
 {
     test_ioctl_decode();
     test_classify();
+    test_observed_game_ioctl();
     test_policy();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

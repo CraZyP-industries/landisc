@@ -112,14 +112,111 @@ disassembled. The observation programs are
 - Whether a game checks the 0x96 block, the 0x97 result, or both.
 - Whether later Windows versions or other secdrv versions behave the same.
 
-### Why there is no responder yet
+### Why there was no responder before the game test
 
 The replies are only partly clear. The 0x96 reply block and the success
 and failure rules are recorded above, but the 0x97 transform is not
 understood, and we do not yet know what a real game sends or checks. A
 responder built now would have to guess the 0x97 result. So no responder
-is included in this change. The next step is to log a real SafeDisc game
-with the extended observer.
+was included. The game test results are in the next section.
+
+## Tiberian Sun on Windows XP SP3
+
+The unmodified Tiberian Sun (SafeDisc 1.11) was started through observer
+0.0.2 on Windows XP SP3. Windows used Microsoft's iSCSI initiator and
+LanDisc's CD-ROM drive with the protected-disc changes from PR #31. The
+observer passed requests to the original Windows XP `secdrv.sys`. No game
+files were changed.
+
+| Run | Disc | Driver requests recorded | Result |
+|---|---|---|---|
+| Baseline, no observer | Inserted | Not recorded | Title screen |
+| Observed 1 | Inserted | 2,195 | Title screen |
+| Observed 2 | Inserted | 2,195 | Title screen |
+| Observed 3 | Ejected | 2,186 | "Cannot locate the CD-ROM"; asked for the correct CD-ROM |
+
+Both observed runs with the disc inserted showed the same title screen as the
+baseline, including the same black rectangle in the centre. With the disc
+ejected, the game refused, as it had in the earlier test without the observer.
+This applies to this game and these launches. Gameplay was not tested. An
+initial observed launch with the disc inserted also reached the title screen,
+but its log was lost during transfer; the two inserted runs in the table are
+the ones whose logs were kept.
+
+### Requests and sequence
+
+- In every recorded run the game first opened the `SECDRV.SYS` file in its
+  own folder, then opened the device `\\.\Secdrv` with `CreateFileA`. The nested
+  native calls showed `\??\Secdrv`.
+- All recorded driver requests used **`0xEF002407`**: device type 0xEF00,
+  FILE_ANY_ACCESS, function 0x901, METHOD_NEITHER.
+- No request used **`0xCA002813`**, so none of the earlier **0x96, 0x97 or
+  0x98** requests was recorded. A compatible replacement for this game needs
+  to handle `0xEF002407`.
+- Every request had a 1,300-byte input buffer and a 1,552-byte output buffer.
+  Every request succeeded and returned 1,552 bytes, including with the disc
+  ejected. The first 64 bytes of the input buffer were unchanged after each
+  call.
+- The game often opened and closed the device without sending a driver
+  request. Counts below use the native calls because the observer records both
+  `DeviceIoControl` and the nested `NtDeviceIoControlFile` call, and the first
+  request occurred before the outer call was hooked.
+
+| Sequence | Disc inserted, run 1 | Disc inserted, run 2 | Disc ejected |
+|---|---:|---:|---:|
+| Initial request, input word at 0x0C = 0x3E | 1 | 1 | 1 |
+| Repeated requests, input word at 0x0C = 0x3C | 2,176 | 2,176 | 2,176 |
+| Further requests near CD-ROM access, input word at 0x0C = 0x3D | 18 | 18 | 9 |
+| Native opens of the Secdrv device | 4,390 | 4,390 | 4,372 |
+
+The first three 0x3D requests came just before CD-ROM access in all runs. The
+rest were interleaved with it. The other recorded IOCTLs were not on the
+driver's tracked handles and included SCSI pass-through (`0x0004D014`).
+
+After starting, the game continued in a separate process, `GAME.ICD`. The
+observer only follows the process started by the launcher, so it would not
+record calls made only by that separate process.
+
+### Recorded buffer layout
+
+Observer 0.0.2 records only the first 64 bytes of each buffer. It labelled
+`0xEF002407` as `not-secdrv` but still saved those bytes because it knew the
+handle belonged to Secdrv. The classifier now gives this IOCTL its own name.
+The fields below are 32-bit little-endian words. Their meaning is unknown.
+
+| Offset | Input | Output |
+|---|---|---|
+| 0x00 | 1 | 4 |
+| 0x04 | 3 | 3 |
+| 0x08 | 0 | 86 (0x56) |
+| 0x0C | 0x3E, 0x3C or 0x3D | Usually the input word at 0x10 |
+| 0x10-0x1B | Varies | Equals input bytes 0x14-0x1F |
+| 0x1C-0x1F | Varies between runs | Zero |
+| 0x20-0x3F | Zero | Zero |
+
+In every recorded request, output bytes 0x10-0x1B equalled input bytes
+0x14-0x1F. The output word at 0x0C equalled the input word at 0x10 in 1,980
+of 2,195 requests in run 1, 1,971 of 2,195 in run 2, and 1,993 of 2,186 in the
+ejected run. In the other requests that word differed.
+
+### Still unknown
+
+The meaning of these fields and the reason for so many requests are unknown.
+The rest of each buffer beyond the first 64 bytes was not recorded: 1,236
+input bytes and 1,488 output bytes per request. It is also unknown which parts
+of a reply the game checks and whether the unrecorded reply depends on the
+disc. The beginning of the replies looked similar with and without the disc,
+but this does not show that the full replies are equivalent. No complete reply
+rule was found, and there is **no responder**. The earlier observations of
+`0xCA002813` describe a different interface.
+
+### Next step, after January 6, 2027
+
+First record the full input and output buffers for `0xEF002407`, without
+changing them, and repeat the tests with the disc inserted and ejected. If
+black-box observation then shows how to produce the replies, consider an
+optional responder that is off by default. It must preserve the game's disc
+check and never make a missing disc pass.
 
 ## How it gets loaded
 

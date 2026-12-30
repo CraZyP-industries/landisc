@@ -17,7 +17,13 @@ sdc_req_kind sdc_classify(uint32_t ioctl, const void *in, size_t in_len, sdc_req
     r.type = 0;
     r.type_present = 0;
 
-    if (ioctl == SDC_IOCTL_SECDRV) {
+    if (ioctl == SDC_IOCTL_SECDRV_EF) {
+        r.kind = SDC_REQ_EF;
+        if (in != NULL && in_len >= SDC_MIN_INPUT_LEN) {
+            r.type = read_le32((const unsigned char *)in + SDC_TYPE_OFFSET);
+            r.type_present = 1;
+        }
+    } else if (ioctl == SDC_IOCTL_SECDRV) {
         if (in == NULL || in_len < SDC_MIN_INPUT_LEN) {
             r.kind = SDC_REQ_TOO_SHORT;
         } else {
@@ -44,6 +50,7 @@ const char *sdc_kind_name(sdc_req_kind k)
     case SDC_REQ_USE:           return "secdrv-use(0x97)";
     case SDC_REQ_FREE:          return "secdrv-free(0x98)";
     case SDC_REQ_UNKNOWN_TYPE:  return "secdrv-unknown-type";
+    case SDC_REQ_EF:            return "secdrv-ef002407";
     }
     return "invalid";
 }

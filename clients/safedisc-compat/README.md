@@ -10,6 +10,14 @@ start. It never changes a game, its files, or its disc check.
 
 It is not connected to the tray client or the default downloads.
 
+On Windows XP SP3, the unmodified Tiberian Sun (SafeDisc 1.11) used IOCTL
+`0xEF002407`, with 1,300-byte input and 1,552-byte output buffers. No
+`0xCA002813` request (types 0x96, 0x97 and 0x98) was recorded from that game.
+The observer did not change the game's outcome in the tests. See
+[the game observations](../../docs/safedisc-compat.md#tiberian-sun-on-windows-xp-sp3).
+Observer logs can grow to several megabytes because every recorded open and
+close of the driver is written too.
+
 Design: [docs/safedisc-compat.md](../../docs/safedisc-compat.md)
 Sources: [PROVENANCE.md](PROVENANCE.md)
 

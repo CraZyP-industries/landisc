@@ -9,7 +9,7 @@ LanDisc turns a folder of disc images into a virtual multi-disc changer. It has 
 
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and Classic Mac HFS/HFS+ images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
 
-> Status: [v0.4.0](https://github.com/CraZyP-industries/landisc/releases/tag/v0.4.0). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.4` tag follows the latest 0.4.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> Status: [v0.5.0](https://github.com/CraZyP-industries/landisc/releases/tag/v0.5.0). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.5` tag follows the latest 0.5.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
@@ -28,7 +28,7 @@ Then open `http://<server>:8080/` and map `\\<server>\disc1` from a client.
 
 - **Classic Mac OS over AFP:** add the optional Netatalk sidecar with `docker compose --profile afp pull && docker compose --profile afp up -d`.
 - **Build from source instead:** use `docker compose up --build` (add `--profile afp` to build the sidecar too).
-- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.4.0`.
+- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.5.0`.
 
 Host networking is the default in `compose.yml` because DOS and Windows 9x find `\\LANDISC` by NetBIOS broadcast, which does not cross a Docker bridge. If you use bridge networking, connect by IP address instead.
 

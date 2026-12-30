@@ -8,7 +8,7 @@ Use the `_LANDISC` control share or Telnet on port 2323. `LANDISC.BAT` can load 
 
 ### LANDRV.SYS (recommended MS-DOS CD-ROM driver)
 
-`LANDRV.SYS` is the recommended MS-DOS CD-ROM driver for v0.4.0. It is a clean-room MIT driver in [drivers/dos/landrv](../drivers/dos/landrv). It presents a real CD-ROM device to `SHSUCDX` or `MSCDEX` and reads LanDisc slots over the NetDrive server (UDP port 2002) through a Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps show up as a normal media change. Keep `NETDRIVE.SYS` for floppy and disk images.
+`LANDRV.SYS` has been the recommended MS-DOS CD-ROM driver since v0.4.0. It is a clean-room MIT driver in [drivers/dos/landrv](../drivers/dos/landrv). It presents a real CD-ROM device to `SHSUCDX` or `MSCDEX` and reads LanDisc slots over the NetDrive server (UDP port 2002) through a Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps show up as a normal media change. Keep `NETDRIVE.SYS` for floppy and disk images.
 
 The NetDrive server must be enabled (`netdrive.enabled: true`). `LANDRV.SYS` needs a static local IP on the `/L:` option. It does not use DHCP or `MTCP.CFG`.
 

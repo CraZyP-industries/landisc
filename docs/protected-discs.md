@@ -69,6 +69,10 @@ The disc check therefore passed in all three launches with the disc inserted und
 
 DxDiag reported Windows' generic VGA driver and said that DirectDraw and Direct3D acceleration were not available. Switching the Windows desktop from 32-bit to 16-bit colour and launching the game once more reached the same title screen, but the centre was still missing its menu. No game files were changed. The black rectangle remains an unresolved, suspected virtual machine graphics problem. Gameplay was not tested.
 
+### Retest with the subchannel changes
+
+Command & Conquer: Tiberian Sun (SafeDisc 1.11) was run again on Windows XP SP3 with the subchannel changes from #32. With the disc inserted, 2 of 2 launches reached the title screen. With the disc ejected, the game refused to start. A scan found exactly the same 801 bad sectors. Gameplay was not tested.
+
 Not tested yet: gameplay from the LanDisc drive on Windows, Windows 10/11, DVDs, later SafeDisc versions, SecuROM and other schemes. The CloneCD test used a CCD/IMG/SUB set assembled from a raw disc dump, not a dump made by CloneCD itself. Only synthetic Alcohol images have been tested.
 
 ## Protection schemes
@@ -77,7 +81,7 @@ Only the SafeDisc 1.11 disc check in Command & Conquer: Tiberian Sun on Windows 
 
 | Scheme | Status | Suggested game and source of its protection |
 |---|---|---|
-| SafeDisc 1.11 | Tested | Command & Conquer: Tiberian Sun, GDI disc, on Windows XP (see above) |
+| SafeDisc 1.11 | Tested, including a retest with the subchannel changes | Command & Conquer: Tiberian Sun, GDI disc, on Windows XP (see above) |
 | LaserLock | Should work, untested | Airline Tycoon ([Redump](http://redump.org/disc/91729/)) |
 | Older SecuROM (up to 4.6) | Should work, untested, with stored subchannel data | Diablo II, disc 2, SecuROM 3.17 ([Redump](http://redump.org/disc/52863/)) |
 | Later SecuROM (4.7 and later) | Not supported; later versions may also need online activation | Silent Hill 3, disc 1 rerelease, SecuROM 4.85 ([Redump](http://redump.org/disc/82225/)) |

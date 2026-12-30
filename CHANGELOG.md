@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.0
 
 - iSCSI slots are presented as SCSI MMC CD-ROM/DVD devices, so Windows 2000/XP and Linux can mount them (#25).
 - README updated for v0.4.0 (#26).
@@ -9,6 +9,8 @@
 - Windows XP SP3 and Windows 2000 SP4 live tests of the iSCSI CD-ROM drive, and optional `iscsi.advertise` so SendTargets can return the address clients should use behind NAT (#30).
 - Raw disc reads over iSCSI, including stored read errors for protected discs, plus `docs/protected-discs.md` (#31).
 - Windows 2000 installer note: on a fresh Windows 2000 SP4 install, the unchanged Microsoft iSCSI Initiator 2.08 installer succeeded, and after reboots the LanDisc drive was present and its files matched. The earlier failure is tied to starting the extracted installer by a relative path. That link is likely, not proven.
+- Corrected CD subchannel formats in READ CD; READ SUB-CHANNEL now follows the last read and returns recorded catalog numbers and track codes; full CloneCD table of contents; protection status table (#32).
+- README updated for v0.5.0, and default `compose.yml` uses the 0.5 images.
 
 ## v0.4.0
 

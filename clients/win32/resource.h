@@ -30,6 +30,7 @@
 #define IDM_DRIVER_CHECK    3003
 #define IDM_REFRESH         3004
 #define IDM_EXIT            3005
+#define IDM_SAFEDISC_CHECK  3006
 
 /* Dynamic tray menu ranges:
  *   4000..4015 : Eject slot[i]

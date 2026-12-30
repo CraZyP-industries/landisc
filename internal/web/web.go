@@ -56,6 +56,7 @@ type Server struct {
 	NetDriveEnabled bool
 	NetDrivePort    string
 	HTTPPort        string
+	SafeDiscShimDir string
 
 	evOnce sync.Once
 	evMu   sync.Mutex
@@ -97,6 +98,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/slots", s.apiSlots)
 	mux.HandleFunc("/api/v1/slots/", s.apiSlot)
 	mux.HandleFunc("/api/v1/events", s.apiEvents)
+	mux.HandleFunc("/clients", s.clientDownloads)
+	mux.HandleFunc("/clients/", s.clientDownloads)
 	mux.HandleFunc("/mac/", s.macFiles)
 	mux.HandleFunc("/api/v1/boot/clients", s.bootClients)
 	mux.HandleFunc("/api/v1/boot/clients/", s.bootClient)
@@ -164,7 +167,7 @@ var legacyTmpl = template.Must(template.New("legacy").Funcs(legacyFuncs).Parse(`
 <H1>LanDisc</H1>
 {{if .Message}}<P><B>{{.Message}}</B></P>{{end}}
 {{end}}
-{{define "foot"}}<P><A HREF="/">Slots</A> | <A HREF="/library">Library</A> | <A HREF="/ui">Modern UI</A></P>
+{{define "foot"}}<P><A HREF="/">Slots</A> | <A HREF="/library">Library</A> | <A HREF="/clients/">Clients</A> | <A HREF="/ui">Modern UI</A></P>
 </BODY></HTML>
 {{end}}
 {{define "index"}}{{template "head" .}}

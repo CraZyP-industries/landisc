@@ -89,9 +89,12 @@ Compiled strictly for **Windows 95 (WINVER=0x0400, PE subsystem 4.00)** using on
   ```
 - **Startup Driver & UDF Check**: Detects Windows 95/98/ME/2000/XP (`GetVersionExA`), checks `DRIVE_CDROM` drives, checks for **DAEMON Tools 3.47** + **Adaptec/Roxio UDF Reader** (Win9x) or **Microsoft iSCSI Initiator** (Win2000/XP), and offers a one-click button to open `<ServerURL>/clients/`.
 
+On Windows 10 and 11, the tray client can also offer the optional SafeDiscShim tool when it finds a SafeDisc game. See [SafeDiscShim](../docs/safediscshim.md).
+
 ### Build (MinGW-w64 i686)
 ```bash
 make -C clients/win32
+make -C clients/win32 test   # portable tests for the SafeDiscShim checks
 ```
 
 ---

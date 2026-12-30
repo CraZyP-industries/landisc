@@ -128,10 +128,9 @@ func TestRawReadErrorsAtBadLBAs(t *testing.T) {
 		}
 	}
 	// A multi-block read that covers a bad sector fails at the first bad LBA.
-	h, d := rc.cmd(read10(3, 4), 4*2048)
-	if k, _, _ := checkSense(t, h, d); k != 3 || be32(d[2:][3:7]) != 5 {
-		t.Fatalf("multi read sense %x", d)
-	}
+	multi := cdCmd(rc.mmcClient, read10(3, 4), 4*2048)
+	wantMediaError(t, multi, 5, rc.cooked[3*2048:5*2048])
+	var h, d []byte
 	// READ(12) behaves the same.
 	c12 := make([]byte, 12)
 	c12[0] = 0xa8
@@ -165,43 +164,46 @@ func TestRawReadErrorsCanBeTurnedOff(t *testing.T) {
 
 func TestRawReadCD(t *testing.T) {
 	rc := newRawClient(t, 32, []int{5}, nil)
+	// The default drive behaviour reports the damaged sector.
+	h, d := rc.cmd(cdRead(0xbe, 5, 1, 0xf8, 0), 2352)
+	if k, asc, ascq := checkSense(t, h, d); k != 3 || asc != 0x11 || ascq != 5 || be32(d[2:][3:7]) != 5 {
+		t.Fatalf("default READ CD sense %x", d)
+	}
+	// Read good sectors to verify the requested raw fields.
+	setRecovery(t, rc.mmcClient, 0)
+
 	// Full raw sector: sync + header + user data + EDC/ECC.
 	c := make([]byte, 12)
 	c[0] = 0xbe
-	binary.BigEndian.PutUint32(c[2:6], 5)
+	binary.BigEndian.PutUint32(c[2:6], 4)
 	c[8] = 1
 	c[9] = 0xf8
-	h, d := rc.cmd(c, 2352)
-	if h[3] != statusGood || !bytes.Equal(d, rc.raw[5]) {
-		for i := range d {
-			if d[i] != rc.raw[5][i] {
-				t.Logf("first diff at %d: got %x want %x", i, d[i:i+12], rc.raw[5][i:i+12])
-				break
-			}
-		}
+	h, d = rc.cmd(c, 2352)
+	if h[3] != statusGood || !bytes.Equal(d, rc.raw[4]) {
 		t.Fatalf("READ CD raw status %x len %d", h[3], len(d))
 	}
 	// User data only.
 	c[9] = 0x10
 	h, d = rc.cmd(c, 2048)
-	if h[3] != statusGood || !bytes.Equal(d, rc.cooked[5*2048:6*2048]) {
+	if h[3] != statusGood || !bytes.Equal(d, rc.cooked[4*2048:5*2048]) {
 		t.Fatalf("READ CD user status %x len %d", h[3], len(d))
 	}
 	// Header + Q subchannel, synthesized.
 	c[9] = 0x20
 	c[10] = 2
 	h, d = rc.cmd(c, 20)
-	if h[3] != statusGood || len(d) != 20 || !bytes.Equal(d[:4], rc.raw[5][12:16]) {
+	if h[3] != statusGood || len(d) != 20 || !bytes.Equal(d[:4], rc.raw[4][12:16]) {
 		t.Fatalf("READ CD header+Q status %x data %x", h[3], d)
 	}
 	if d[4] != 0x14 || d[5] != 1 || d[6] != 1 {
 		t.Fatalf("Q %x", d[4:])
 	}
-	// C2 error field: bad sector marked.
+	// C2 error field: the bad sector fails by default.
 	c[9] = 0x02
 	c[10] = 0
+	binary.BigEndian.PutUint32(c[2:6], 5)
 	h, d = rc.cmd(c, 294)
-	if h[3] != statusGood || len(d) != 294 || d[0] != 0xff {
+	if k, asc, ascq := checkSense(t, h, d); k != 3 || asc != 0x11 || ascq != 5 {
 		t.Fatalf("C2 bad status %x len %d", h[3], len(d))
 	}
 	binary.BigEndian.PutUint32(c[2:6], 6)

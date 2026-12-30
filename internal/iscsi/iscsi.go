@@ -87,6 +87,7 @@ type Server struct {
 	seenGESN map[string]map[string]uint64 // connection -> slot -> generation (GESN)
 	gaps     map[string]*gapState
 	raw      rawState
+	recovery recoveryState
 }
 
 type gapState struct {
@@ -637,7 +638,15 @@ func (cn *conn) scsi(h, data []byte) error {
 		// UNCORRECTABLE ERROR with the first bad LBA.
 		if e, d := cn.rawDisc(); d != nil && cn.reproduceErrors(e) {
 			if bad := d.FirstBad(int64(lba), int64(nblk)); bad >= 0 {
-				return cn.scsiResp(itt, h, statusCheckCond, senseDataLBA(0x03, 0x11, 0x05, uint32(bad)))
+				mode := cn.recovery()[2]
+				end := (bad - int64(lba)) * 2048
+				switch {
+				case mode&recoveryRC != 0:
+					end = int64(len(buf))
+				case mode&recoveryTB != 0:
+					end += 2048
+				}
+				return cn.mediaError(itt, h, buf[:end], bad)
 			}
 		}
 		return cn.dataIn(itt, h, buf, statusGood)
@@ -700,6 +709,9 @@ func (cn *conn) scsi(h, data []byte) error {
 
 	case 0x1a, 0x5a: // MODE SENSE (6), MODE SENSE (10)
 		return cn.handleModeSense(itt, h, cdb)
+
+	case 0x15, 0x55: // MODE SELECT (6), MODE SELECT (10)
+		return cn.handleModeSelect(itt, h, cdb, data)
 
 	case 0xbd: // MECHANISM STATUS
 		allocLen := int(binary.BigEndian.Uint16(cdb[8:10]))
@@ -1022,7 +1034,17 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 	}
 
 	var pages []byte
-	page01 := []byte{0x01, 0x0a, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	pc := cdb[2] >> 6 // 0 current, 1 changeable, 2 default, 3 saved
+	if pc == 3 {
+		return cn.check(itt, h, 0x05, 0x39, 0x00) // saving parameters not supported
+	}
+	recovery := cn.recovery()
+	if pc == 2 {
+		recovery = defaultRecoveryPage()
+	} else if pc == 1 {
+		recovery = recoveryPage{0x01, 0x0a, recoveryChange, 0xff}
+	}
+	page01 := recovery[:]
 	page0e := []byte{0x0e, 0x0e, 0x04, 0x00, 0x00, 0x00, 0x00, 0x4b, 0x01, 0xff, 0x02, 0xff, 0x00, 0x00, 0x00, 0x00}
 	// Page 0x2A: MM Capabilities and Mechanical Status (read-only CD-ROM, tray, lock, eject)
 	page2a := []byte{
@@ -1046,6 +1068,15 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 		}
 		if d.HasC2() {
 			page2a[5] |= 0x10
+		}
+	}
+
+	if pc == 1 {
+		for i := 2; i < len(page0e); i++ {
+			page0e[i] = 0
+		}
+		for i := 2; i < len(page2a); i++ {
+			page2a[i] = 0
 		}
 	}
 

@@ -53,13 +53,25 @@ func (cn *conn) handleReadCD(itt uint32, h, cdb []byte) error {
 	if errField == 3 || subSel > 4 || subSel == 3 {
 		return cn.check(itt, h, 0x05, 0x24, 0x00)
 	}
-	_, d := cn.rawDisc()
+	entry, d := cn.rawDisc()
+	checkErrors := d != nil && cn.reproduceErrors(entry)
+	mode := cn.recovery()[2]
+	badLBA := int64(-1)
 	var out []byte
 	for i := int64(0); i < n; i++ {
 		lba := start + i
 		sec, audio, ok := cn.sectorSource(d, lba)
 		if !ok {
 			return cn.check(itt, h, 0x03, 0x11, 0x00)
+		}
+		// Audio has no EDC. Mode 1 and Mode 2 use the same stored-EDC
+		// checks as READ(10) and READ(12).
+		bad := checkErrors && !audio && d.Bad(lba)
+		if bad && badLBA < 0 {
+			badLBA = lba
+		}
+		if bad && mode&recoveryRC == 0 && mode&recoveryTB == 0 {
+			return cn.mediaError(itt, h, out, badLBA)
 		}
 		mode2 := !audio && sec[15] == 2
 		if sync_ {
@@ -140,6 +152,12 @@ func (cn *conn) handleReadCD(itt uint32, h, cdb []byte) error {
 				out = append(out, sub[24:96]...)
 			}
 		}
+		if bad && mode&recoveryRC == 0 {
+			return cn.mediaError(itt, h, out, badLBA)
+		}
+	}
+	if badLBA >= 0 {
+		return cn.mediaError(itt, h, out, badLBA)
 	}
 	return cn.dataIn(itt, h, out, statusGood)
 }

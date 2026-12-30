@@ -86,6 +86,8 @@ type ISCSI struct {
 	Listen     string        `yaml:"listen"`
 	TargetIQN  string        `yaml:"target_iqn"`
 	EjectDelay time.Duration `yaml:"eject_delay"`
+	// Advertise is an optional host or host:port sent as TargetAddress in SendTargets.
+	Advertise string `yaml:"advertise"`
 }
 
 // NetDrive configures the optional mTCP NetDrive UDP server for DOS and Windows 3.1.

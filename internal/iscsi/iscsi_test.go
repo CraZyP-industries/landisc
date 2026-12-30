@@ -1125,3 +1125,70 @@ func TestMMCNonZeroLUN(t *testing.T) {
 		t.Fatalf("lun1 inquiry status=%x data=%x", h[3], d)
 	}
 }
+
+func TestSendTargetsAdvertiseAddress(t *testing.T) {
+	dir := t.TempDir()
+	iso := filepath.Join(dir, "disc.iso")
+	if err := os.WriteFile(iso, make([]byte, 2048*4), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	srv := &Server{Advertise: "10.0.2.2:13260", Slots: func() []Slot {
+		return []Slot{{Name: "disc1", ISOPath: iso, Generation: 1, Loaded: true}}
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go srv.ListenAndServe(ctx, addr)
+	var c net.Conn
+	for i := 0; i < 50; i++ {
+		c, err = net.Dial("tcp", addr)
+		if err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rd := bufio.NewReader(c)
+	h := make([]byte, 48)
+	h[0] = 0x43
+	h[1] = 0x81
+	if err := writePDU(c, h, []byte("InitiatorName=iqn.winxp\x00SessionType=Discovery\x00AuthMethod=None\x00")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readPDU(rd); err != nil {
+		t.Fatal(err)
+	}
+	h = make([]byte, 48)
+	h[0] = 0x43
+	h[1] = 0x87
+	if err := writePDU(c, h, []byte("HeaderDigest=None\x00DataDigest=None\x00")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readPDU(rd); err != nil {
+		t.Fatal(err)
+	}
+	h = make([]byte, 48)
+	h[0] = opTextReq
+	h[1] = 0x80
+	if err := writePDU(c, h, []byte("SendTargets=All\x00")); err != nil {
+		t.Fatal(err)
+	}
+	_, body, err := readPDU(rd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "TargetAddress=10.0.2.2:13260,1") {
+		t.Fatalf("advertise not used: %q", body)
+	}
+	if strings.Contains(string(body), "127.0.0.1") {
+		t.Fatalf("connection address leaked: %q", body)
+	}
+}

@@ -124,6 +124,7 @@ Supported commands:
 | READ DISC INFORMATION, READ TRACK INFORMATION | One complete session with one data track |
 | GET EVENT STATUS NOTIFICATION | Polled media class: NewMedia (2) after a swap or load, MediaRemoval (3) after an eject |
 | MODE SENSE(6), MODE SENSE(10) | Pages 0x01, 0x0E, 0x2A (capabilities), and 0x3F (all); write-protect bit set |
+| MODE SELECT(6), MODE SELECT(10) | Changes the read error recovery page 0x01; see [Protected discs](protected-discs.md) |
 | PREVENT/ALLOW MEDIUM REMOVAL, START STOP UNIT, MECHANISM STATUS | Accepted |
 | REPORT LUNS | LUN 0 only |
 | Anything else | ILLEGAL REQUEST 05/20/00 |

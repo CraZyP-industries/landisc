@@ -56,6 +56,10 @@ type Slot struct {
 	ISOPath    string // cooked 2048-byte image; empty means no medium
 	Generation uint64
 	Loaded     bool
+	// SourcePath is the original library image, used to read raw 2352-byte
+	// sectors when the image stores them. Image is its library name.
+	SourcePath string
+	Image      string
 }
 
 // Server is an iSCSI CD-ROM target.
@@ -68,14 +72,22 @@ type Server struct {
 	// is not reachable by the initiator, for example QEMU user networking,
 	// where the connection arrives from 127.0.0.1.
 	Advertise string
-	Log       *slog.Logger
-	Slots     func() []Slot
+	// ReproduceReadErrors controls whether READ(10)/READ(12) of a raw-image
+	// sector stored with a bad EDC fails with MEDIUM ERROR. nil means on.
+	ReproduceReadErrors *bool
+	// ReadErrorsOff lists library images (paths or file names) for which
+	// read-error reproduction is turned off.
+	ReadErrorsOff []string
+	Log           *slog.Logger
+	Slots         func() []Slot
 
 	mu       sync.Mutex
 	gens     map[string]uint64
 	seen     map[string]map[string]uint64 // connection -> slot -> generation (TUR/UA)
 	seenGESN map[string]map[string]uint64 // connection -> slot -> generation (GESN)
 	gaps     map[string]*gapState
+	raw      rawState
+	recovery recoveryState
 }
 
 type gapState struct {
@@ -621,7 +633,43 @@ func (cn *conn) scsi(h, data []byte) error {
 		if err != nil && err != io.EOF {
 			return cn.check(itt, h, 0x03, 0x11, 0x00)
 		}
+		// Raw images: a sector stored with a bad EDC is unreadable on a real
+		// drive. Report MEDIUM ERROR / UNRECOVERED READ ERROR / L-EC
+		// UNCORRECTABLE ERROR with the first bad LBA.
+		if e, d := cn.rawDisc(); d != nil && cn.reproduceErrors(e) {
+			if bad := d.FirstBad(int64(lba), int64(nblk)); bad >= 0 {
+				mode := cn.recovery()[2]
+				end := (bad - int64(lba)) * 2048
+				switch {
+				case mode&recoveryRC != 0:
+					end = int64(len(buf))
+				case mode&recoveryTB != 0:
+					end += 2048
+				}
+				return cn.mediaError(itt, h, buf[:end], bad)
+			}
+		}
 		return cn.dataIn(itt, h, buf, statusGood)
+
+	case 0xbe, 0xb9: // READ CD, READ CD MSF
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadCD(itt, h, cdb)
+
+	case 0x42: // READ SUB-CHANNEL
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadSubChannel(itt, h, cdb)
 
 	case 0x43: // READ TOC/PMA/ATIP
 		if lunChanged {
@@ -661,6 +709,9 @@ func (cn *conn) scsi(h, data []byte) error {
 
 	case 0x1a, 0x5a: // MODE SENSE (6), MODE SENSE (10)
 		return cn.handleModeSense(itt, h, cdb)
+
+	case 0x15, 0x55: // MODE SELECT (6), MODE SELECT (10)
+		return cn.handleModeSelect(itt, h, cdb, data)
 
 	case 0xbd: // MECHANISM STATUS
 		allocLen := int(binary.BigEndian.Uint16(cdb[8:10]))
@@ -751,6 +802,10 @@ func (cn *conn) handleReadTOC(itt uint32, h, cdb []byte) error {
 	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
 	blocks := cn.mediumBlocks()
 
+	if done, err := cn.rawTOC(itt, h, cdb); done {
+		return err
+	}
+
 	switch format {
 	case 0x00: // Formatted TOC
 		if startTrack > 1 && startTrack != 0xaa {
@@ -832,6 +887,10 @@ func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
 	if dvd {
 		profileList = []byte{0x00, 0x00, 0x03, 0x04, 0x00, 0x10, curBit, 0x00}
 	}
+	cdReadFeature := []byte{0x00, 0x1e, curBit, 0x04, 0x00, 0x00, 0x00, 0x00}
+	if _, d := cn.rawDisc(); d != nil && d.HasC2() {
+		cdReadFeature[4] |= 0x02 // C2 Flags, only when a stored C2 file exists
+	}
 	features := []feature{
 		{
 			code:    0x0000, // Profile List
@@ -861,7 +920,7 @@ func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
 		{
 			code:    0x001e, // CD Read
 			current: ready,
-			data:    []byte{0x00, 0x1e, curBit, 0x04, 0x00, 0x00, 0x00, 0x00},
+			data:    cdReadFeature,
 		},
 	}
 
@@ -975,7 +1034,17 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 	}
 
 	var pages []byte
-	page01 := []byte{0x01, 0x0a, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	pc := cdb[2] >> 6 // 0 current, 1 changeable, 2 default, 3 saved
+	if pc == 3 {
+		return cn.check(itt, h, 0x05, 0x39, 0x00) // saving parameters not supported
+	}
+	recovery := cn.recovery()
+	if pc == 2 {
+		recovery = defaultRecoveryPage()
+	} else if pc == 1 {
+		recovery = recoveryPage{0x01, 0x0a, recoveryChange, 0xff}
+	}
+	page01 := recovery[:]
 	page0e := []byte{0x0e, 0x0e, 0x04, 0x00, 0x00, 0x00, 0x00, 0x4b, 0x01, 0xff, 0x02, 0xff, 0x00, 0x00, 0x00, 0x00}
 	// Page 0x2A: MM Capabilities and Mechanical Status (read-only CD-ROM, tray, lock, eject)
 	page2a := []byte{
@@ -988,6 +1057,27 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 		0x00, 0x80, // buffer size 128 KB
 		0x1b, 0x90, // current read speed
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	}
+	if _, d := cn.rawDisc(); d != nil {
+		// Raw images: READ CD can return CD-DA sectors, and the stored
+		// subchannel (when the image has one) carries R-W. C2 pointers are
+		// only reported when a stored C2 file is present.
+		page2a[5] |= 0x01
+		if d.HasSubchannel() {
+			page2a[5] |= 0x04
+		}
+		if d.HasC2() {
+			page2a[5] |= 0x10
+		}
+	}
+
+	if pc == 1 {
+		for i := 2; i < len(page0e); i++ {
+			page0e[i] = 0
+		}
+		for i := 2; i < len(page2a); i++ {
+			page2a[i] = 0
+		}
 	}
 
 	switch pageCode {

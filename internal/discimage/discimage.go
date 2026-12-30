@@ -16,6 +16,7 @@ import (
 	"github.com/CraZyP-industries/landisc/internal/dmg"
 	"github.com/CraZyP-industries/landisc/internal/hfs"
 	"github.com/CraZyP-industries/landisc/internal/iso9660"
+	"github.com/CraZyP-industries/landisc/internal/rawdisc"
 	"github.com/CraZyP-industries/landisc/internal/udf"
 )
 
@@ -82,6 +83,23 @@ type Image struct {
 // sheet; other files are probed for 2048-byte or raw 2352-byte sectors.
 func Open(path string) (*Image, error) {
 	im := &Image{Path: path}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".ccd", ".mds":
+		// CloneCD and Alcohol 120% descriptors: read the raw sectors of the
+		// companion .img/.mdf as cooked 2048-byte blocks.
+		rd, err := rawdisc.Open(path, 0)
+		if err != nil {
+			return nil, err
+		}
+		im.closers = append(im.closers, rd)
+		im.ra = &rawCooked{d: rd}
+		im.rawMode = rd.Format
+		if err := im.probe(); err != nil {
+			im.Close()
+			return nil, err
+		}
+		return im, nil
+	}
 	if strings.EqualFold(filepath.Ext(path), ".cue") {
 		cr, err := cue.Open(path)
 		if err != nil {
@@ -397,4 +415,34 @@ func (im *Image) WriteCookedISO(dst string) (int64, error) {
 			return written, nil
 		}
 	}
+}
+
+// rawCooked presents the cooked 2048-byte user data of a raw disc.
+type rawCooked struct {
+	d *rawdisc.Disc
+}
+
+func (r *rawCooked) Close() error { return r.d.Close() }
+
+func (r *rawCooked) ReadAt(p []byte, off int64) (int, error) {
+	done := 0
+	for done < len(p) {
+		pos := off + int64(done)
+		lba := pos / 2048
+		in := pos % 2048
+		if lba >= r.d.Sectors() {
+			return done, io.EOF
+		}
+		sec, audio, ok := r.d.RawSector(lba)
+		if !ok {
+			return done, io.EOF
+		}
+		at := 16
+		if !audio && sec[15] == 2 {
+			at = 24
+		}
+		n := copy(p[done:], sec[at+int(in):at+2048])
+		done += n
+	}
+	return done, nil
 }

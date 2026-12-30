@@ -53,6 +53,8 @@ iscsi:
   target_iqn: iqn.2026-12.productions.crazyp.landisc
   eject_delay: 2s            # reserved for a brief offline gap on swap
   advertise: ""               # optional host or host:port announced in SendTargets (for NAT or port forwarding)
+  reproduce_read_errors: true  # raw images: sectors stored with a bad EDC fail READ(10)/(12) like a real drive
+  read_errors_off: []          # library images that should not reproduce read errors
 
 netdrive:
   enabled: false             # optional mTCP NetDrive UDP server for MS-DOS and Windows 3.1

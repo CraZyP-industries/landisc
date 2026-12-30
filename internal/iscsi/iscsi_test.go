@@ -1097,7 +1097,7 @@ func TestMMCDiscInfoEventsAndMisc(t *testing.T) {
 		t.Fatalf("report luns status=%x data=%x", h[3], d)
 	}
 	// Unknown opcodes -> ILLEGAL REQUEST / INVALID COMMAND OPERATION CODE 05/20/00
-	for _, op := range []byte{0x08, 0x0a, 0x2a, 0xbe, 0xa4, 0xff} {
+	for _, op := range []byte{0x08, 0x0a, 0x2a, 0xa4, 0xff} { // 0xbe READ CD is supported for raw and cooked images
 		h, d = m.cmd([]byte{op, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 0)
 		if k, asc, ascq := checkSense(t, h, d); k != 0x05 || asc != 0x20 || ascq != 0x00 {
 			t.Fatalf("unknown opcode %x sense %x/%x/%x", op, k, asc, ascq)

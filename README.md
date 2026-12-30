@@ -9,7 +9,7 @@ LanDisc turns a folder of disc images into a virtual multi-disc changer. It has 
 
 LanDisc reads ISO 9660, Joliet, Rock Ridge, UDF, BIN/CUE, and Classic Mac HFS/HFS+ images in userspace and writes each loaded image into a normal folder (the slot view). It never uses kernel loop mounts, FUSE, or a privileged container.
 
-> Status: [v0.2.1](https://github.com/CraZyP-industries/landisc/releases/tag/v0.2.1). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.2` tag follows the latest 0.2.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> Status: [v0.4.0](https://github.com/CraZyP-industries/landisc/releases/tag/v0.4.0). Multi-arch images (`linux/amd64` and `linux/arm64`) are published to GHCR as `ghcr.io/crazyp-industries/landisc` and `ghcr.io/crazyp-industries/landisc-afp`. The `0.4` tag follows the latest 0.4.x release. See [CHANGELOG.md](CHANGELOG.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Quick start
 
@@ -28,7 +28,7 @@ Then open `http://<server>:8080/` and map `\\<server>\disc1` from a client.
 
 - **Classic Mac OS over AFP:** add the optional Netatalk sidecar with `docker compose --profile afp pull && docker compose --profile afp up -d`.
 - **Build from source instead:** use `docker compose up --build` (add `--profile afp` to build the sidecar too).
-- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.2.1`.
+- **Pin a version:** set `LANDISC_IMAGE` or `LANDISC_AFP_IMAGE`, for example `LANDISC_IMAGE=ghcr.io/crazyp-industries/landisc:0.4.0`.
 
 Host networking is the default in `compose.yml` because DOS and Windows 9x find `\\LANDISC` by NetBIOS broadcast, which does not cross a Docker bridge. If you use bridge networking, connect by IP address instead.
 
@@ -177,11 +177,11 @@ More notes for each client are below.
 
 LanDisc can also serve MS-DOS over the optional mTCP NetDrive server (see [docs/clients.md](docs/clients.md#mtcp-netdrive-virtual-cd-rom-and-floppy-drives)). NetDrive floppy and disk images work cleanly in MS-DOS and FreeDOS. However, the stock closed-source `NETDRIVE.SYS` (tested with the 2026-12-23 release) currently hangs on CD-ROM directory reads (`DIR D:`) because its CD read wait loop runs with CPU interrupts disabled (`IF=0`). The same hang happens against the official mTCP reference server, so it is not caused by LanDisc.
 
-We are reporting this upstream to mTCP. In v0.3.0, MS-DOS users should use SMB (the `_LANDISC` control share) or EtherDFS for CD-ROMs.
+We are reporting this upstream to mTCP. On v0.3.0, MS-DOS users should use SMB (the `_LANDISC` control share) or EtherDFS for CD-ROMs.
 
 #### Recommended MS-DOS CD-ROM driver: `LANDRV.SYS`
 
-For v0.4.0, the recommended MS-DOS CD-ROM driver is `LANDRV.SYS`, a tiny clean-room MIT-licensed CD-ROM device driver in [drivers/dos/landrv](drivers/dos/landrv). It works with `SHSUCDX` or `MSCDEX` and talks to the LanDisc NetDrive server (UDP port 2002) through any Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps from iOS, the web UI, or DOS show up as a normal media change, and `LANDISC.EXE` adds `DRIVE`, `ATTACH`, `DETACH`, and `REFRESH` commands. Every network wait has a timeout, so a missing server returns "Drive not ready" instead of hanging.
+Since v0.4.0, the recommended MS-DOS CD-ROM driver is `LANDRV.SYS`, a tiny clean-room MIT-licensed CD-ROM device driver in [drivers/dos/landrv](drivers/dos/landrv). It works with `SHSUCDX` or `MSCDEX` and talks to the LanDisc NetDrive server (UDP port 2002) through any Crynwr-compatible packet driver. It uses about 6 KB of resident memory, and 0 KB of conventional memory when loaded with `DEVICEHIGH`. Disc swaps from iOS, the web UI, or DOS show up as a normal media change, and `LANDISC.EXE` adds `DRIVE`, `ATTACH`, `DETACH`, and `REFRESH` commands. Every network wait has a timeout, so a missing server returns "Drive not ready" instead of hanging.
 
 Keep `NETDRIVE.SYS` for floppy and disk images, which it serves as normal drive letters. See [docs/clients.md](docs/clients.md#landrvsys-recommended-ms-dos-cd-rom-driver) for setup.
 

@@ -56,6 +56,10 @@ type Slot struct {
 	ISOPath    string // cooked 2048-byte image; empty means no medium
 	Generation uint64
 	Loaded     bool
+	// SourcePath is the original library image, used to read raw 2352-byte
+	// sectors when the image stores them. Image is its library name.
+	SourcePath string
+	Image      string
 }
 
 // Server is an iSCSI CD-ROM target.
@@ -68,14 +72,21 @@ type Server struct {
 	// is not reachable by the initiator, for example QEMU user networking,
 	// where the connection arrives from 127.0.0.1.
 	Advertise string
-	Log       *slog.Logger
-	Slots     func() []Slot
+	// ReproduceReadErrors controls whether READ(10)/READ(12) of a raw-image
+	// sector stored with a bad EDC fails with MEDIUM ERROR. nil means on.
+	ReproduceReadErrors *bool
+	// ReadErrorsOff lists library images (paths or file names) for which
+	// read-error reproduction is turned off.
+	ReadErrorsOff []string
+	Log           *slog.Logger
+	Slots         func() []Slot
 
 	mu       sync.Mutex
 	gens     map[string]uint64
 	seen     map[string]map[string]uint64 // connection -> slot -> generation (TUR/UA)
 	seenGESN map[string]map[string]uint64 // connection -> slot -> generation (GESN)
 	gaps     map[string]*gapState
+	raw      rawState
 }
 
 type gapState struct {
@@ -621,7 +632,35 @@ func (cn *conn) scsi(h, data []byte) error {
 		if err != nil && err != io.EOF {
 			return cn.check(itt, h, 0x03, 0x11, 0x00)
 		}
+		// Raw images: a sector stored with a bad EDC is unreadable on a real
+		// drive. Report MEDIUM ERROR / UNRECOVERED READ ERROR / L-EC
+		// UNCORRECTABLE ERROR with the first bad LBA.
+		if e, d := cn.rawDisc(); d != nil && cn.reproduceErrors(e) {
+			if bad := d.FirstBad(int64(lba), int64(nblk)); bad >= 0 {
+				return cn.scsiResp(itt, h, statusCheckCond, senseDataLBA(0x03, 0x11, 0x05, uint32(bad)))
+			}
+		}
 		return cn.dataIn(itt, h, buf, statusGood)
+
+	case 0xbe, 0xb9: // READ CD, READ CD MSF
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadCD(itt, h, cdb)
+
+	case 0x42: // READ SUB-CHANNEL
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadSubChannel(itt, h, cdb)
 
 	case 0x43: // READ TOC/PMA/ATIP
 		if lunChanged {
@@ -751,6 +790,10 @@ func (cn *conn) handleReadTOC(itt uint32, h, cdb []byte) error {
 	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
 	blocks := cn.mediumBlocks()
 
+	if done, err := cn.rawTOC(itt, h, cdb); done {
+		return err
+	}
+
 	switch format {
 	case 0x00: // Formatted TOC
 		if startTrack > 1 && startTrack != 0xaa {
@@ -832,6 +875,10 @@ func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
 	if dvd {
 		profileList = []byte{0x00, 0x00, 0x03, 0x04, 0x00, 0x10, curBit, 0x00}
 	}
+	cdReadFeature := []byte{0x00, 0x1e, curBit, 0x04, 0x00, 0x00, 0x00, 0x00}
+	if _, d := cn.rawDisc(); d != nil && d.HasC2() {
+		cdReadFeature[4] |= 0x02 // C2 Flags, only when a stored C2 file exists
+	}
 	features := []feature{
 		{
 			code:    0x0000, // Profile List
@@ -861,7 +908,7 @@ func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
 		{
 			code:    0x001e, // CD Read
 			current: ready,
-			data:    []byte{0x00, 0x1e, curBit, 0x04, 0x00, 0x00, 0x00, 0x00},
+			data:    cdReadFeature,
 		},
 	}
 
@@ -988,6 +1035,18 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 		0x00, 0x80, // buffer size 128 KB
 		0x1b, 0x90, // current read speed
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+	}
+	if _, d := cn.rawDisc(); d != nil {
+		// Raw images: READ CD can return CD-DA sectors, and the stored
+		// subchannel (when the image has one) carries R-W. C2 pointers are
+		// only reported when a stored C2 file is present.
+		page2a[5] |= 0x01
+		if d.HasSubchannel() {
+			page2a[5] |= 0x04
+		}
+		if d.HasC2() {
+			page2a[5] |= 0x10
+		}
 	}
 
 	switch pageCode {

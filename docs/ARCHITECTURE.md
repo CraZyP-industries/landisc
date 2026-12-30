@@ -42,8 +42,8 @@ LanDisc is one small server that turns a folder of disc images into a **virtual 
 - Writing to discs. Every slot is read-only.
 - Running inside a privileged container, or using FUSE. FUSE stays an optional later optimization (§4.7).
 - AppleTalk/DDP inside Docker. Use the RetroNAS VM bridge for that.
-- Copy protection that depends on subchannel data (for example SafeDisc or SecuROM). Out of scope. Plain mixed-mode and audio discs are partly covered (§4.6).
-- CHD, NRG, MDS/MDF and CCD. These come later through a conversion step. v1 reads `.iso`, `.bin/.cue`, `.img` (2048-byte sectors) and `.toast`.
+- Defeating copy protection. LanDisc never cracks, patches or bypasses a disc check. For raw images, the iSCSI drive reproduces a disc faithfully, including sectors stored as unreadable, so software that checks for its original disc sees the disc it expects. See [protected-discs.md](protected-discs.md). Plain mixed-mode and audio discs are partly covered (§4.6).
+- CHD and NRG. These come later through a conversion step. MDS/MDF and CCD can be loaded, and the iSCSI drive reads their raw sectors. v1 reads `.iso`, `.bin/.cue`, `.img` (2048-byte sectors) and `.toast`.
 
 ---
 

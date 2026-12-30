@@ -339,11 +339,16 @@ func runServe(args []string) error {
 	if cfg.ISCSI.Enabled {
 		is := &iscsi.Server{
 			Listen: cfg.ISCSI.Listen, TargetIQN: cfg.ISCSI.TargetIQN, EjectDelay: cfg.ISCSI.EjectDelay, Advertise: cfg.ISCSI.Advertise, Log: log,
+			ReproduceReadErrors: cfg.ISCSI.ReproduceReadErrors, ReadErrorsOff: cfg.ISCSI.ReadErrorsOff,
 			Slots: func() []iscsi.Slot {
 				var out []iscsi.Slot
 				for _, st := range m.Slots() {
 					iso := iscsi.SlotPath(m.SlotsDir(), st.Name)
-					out = append(out, iscsi.Slot{Name: st.Name, ISOPath: iso, Generation: st.Generation, Loaded: st.State == "ready" && st.Image != ""})
+					src := ""
+					if st.Image != "" {
+						src = filepath.Join(lib.Root(), filepath.FromSlash(st.Image))
+					}
+					out = append(out, iscsi.Slot{Name: st.Name, ISOPath: iso, Generation: st.Generation, Loaded: st.State == "ready" && st.Image != "", SourcePath: src, Image: st.Image})
 				}
 				return out
 			},

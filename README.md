@@ -3,7 +3,7 @@
 [![CI](https://github.com/CraZyP-industries/landisc/actions/workflows/ci.yml/badge.svg)](https://github.com/CraZyP-industries/landisc/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/CraZyP-industries/landisc)](https://github.com/CraZyP-industries/landisc/releases/latest)
 
-Open-source multi-ISO network CD-ROM server for MS-DOS, Windows, Classic Mac OS, and modern macOS with client-side hot-swapping.
+Open-source multi-ISO network CD-ROM/DVD server for MS-DOS, Windows, Classic Mac OS, and modern macOS and PCs, with client-side hot-swapping. It also helps modern computers that have no disc drive, and software that needs its disc in the drive.
 
 LanDisc turns a folder of disc images into a virtual multi-disc changer. It has eight slots by default (`disc1` to `disc8`), and each slot can hold a different ISO at the same time. Clients see each slot as a normal network folder. You can swap, load, or eject the disc in any slot from the client itself, even from plain MS-DOS.
 
@@ -210,7 +210,7 @@ go build ./cmd/landiscd
 
 ## Optional SafeDiscShim for Windows 10 and 11
 
-The server's /clients/ page offers the separate SafeDiscShim compatibility tool. The Windows tray client asks before downloading or installing it. See [SafeDiscShim](docs/safediscshim.md) for limitations and setup.
+The server's /clients/ page offers the separate SafeDiscShim compatibility tool. The Windows tray client asks before downloading or installing it. See [SafeDiscShim](docs/safediscshim.md) for limitations and setup. For discs with protection that checks for the original disc, see [Protected discs](docs/protected-discs.md).
 
 ## License
 

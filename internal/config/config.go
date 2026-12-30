@@ -88,6 +88,14 @@ type ISCSI struct {
 	EjectDelay time.Duration `yaml:"eject_delay"`
 	// Advertise is an optional host or host:port sent as TargetAddress in SendTargets.
 	Advertise string `yaml:"advertise"`
+	// ReproduceReadErrors makes READ(10)/READ(12) of a raw-image sector that
+	// is stored with a bad EDC fail with a medium error, as a real drive does.
+	// Default true. Plain ISO images are never affected.
+	ReproduceReadErrors *bool `yaml:"reproduce_read_errors"`
+	// ReadErrorsOff lists library images (path or file name) for which read
+	// errors are not reproduced. A sidecar file "<image>.landisc" with
+	// "reproduce_read_errors: false" does the same for one image.
+	ReadErrorsOff []string `yaml:"read_errors_off"`
 }
 
 // NetDrive configures the optional mTCP NetDrive UDP server for DOS and Windows 3.1.

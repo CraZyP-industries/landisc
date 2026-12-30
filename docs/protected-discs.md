@@ -51,13 +51,21 @@ Error reproduction is on by default for raw images. Plain ISOs are never affecte
 - Earlier test, over iSCSI: a raw BIN/CUE of the Command & Conquer: Tiberian Sun GDI disc (SafeDisc 1). With READ(10), exactly the 801 sectors stored with a bad EDC (LBAs 831 to 10016) returned medium errors, and every other sector matched the image. In this earlier test, READ CD returned the stored raw sectors unchanged.
 - On Windows XP, the disc showed up as CD-ROM drive E: with the label TS1, and its files could be listed.
 
+### Full sector checks with READ CD errors
+
+Over iSCSI, all 346,815 sectors of the same Tiberian Sun disc were checked in both the BIN/CUE image and a CCD/IMG/SUB set assembled from the same raw sector data and its recorded subchannel. For each format and for both READ(10) and READ CD (flags F8h), exactly the 801 sectors with a bad EDC returned 03/11/05 with the correct LBA. The other 346,014 sectors matched the source image byte for byte. There were no unexpected errors, including in the multi-sector reads. With TB (20h) and with RC (10h), all 801 bad sectors returned their stored raw bytes together with the medium error. Six sampled CloneCD sectors also returned the stored subchannel.
+
 ### Windows XP game test with READ CD errors
 
-The installed, unmodified Command & Conquer: Tiberian Sun (SafeDisc 1.11) was started with `GAME.EXE` on Windows XP SP3 in QEMU. LanDisc served the raw BIN/CUE image over iSCSI with the default error recovery settings.
+The installed, unmodified Command & Conquer: Tiberian Sun (SafeDisc 1.11) was started with `GAME.EXE` on Windows XP SP3 in QEMU. LanDisc served the raw BIN/CUE image over iSCSI with the default error recovery settings. The game did not send MODE SELECT.
 
-- **Disc inserted:** before this change, the game showed "Please insert the correct CD-ROM". After the change, the game continued after READ CD returned 03/11/05 for a bad sector and displayed the Tiberian Sun title screen. The disc check therefore passed for this launch.
+- **Disc inserted:** before this change, the game showed "Please insert the correct CD-ROM". After the change, the game continued after READ CD returned 03/11/05 for a bad sector and displayed the Tiberian Sun title screen.
 - **Disc ejected:** the game showed "Cannot locate the CD-ROM" and asked to insert the correct CD-ROM.
 - **Disc remounted:** the game again reached the Tiberian Sun title screen.
-- The centre of the title screen was a black rectangle in both successful launches. Windows listed the game as running. No further disc reads occurred while the black rectangle was showing on the first launch. This is suspected to be a virtual machine graphics problem, but its cause is not confirmed. Gameplay was not tested.
+- **Disc inserted, repeated launch:** the game again continued after a bad-sector error and reached the title screen.
 
-Not tested yet: gameplay from the LanDisc drive on Windows, Windows 10/11, DVDs, later SafeDisc versions, SecuROM and other schemes, and real CloneCD or Alcohol images (only synthetic ones).
+The disc check therefore passed in all three launches with the disc inserted under the default display settings. The centre of the title screen was a black rectangle where the menu should appear. Windows listed the game as running. Later disc reads, during the remounted launch and while changing display settings, were normal READ(10) reads and succeeded; there were no unexpected read errors.
+
+DxDiag reported Windows' generic VGA driver and said that DirectDraw and Direct3D acceleration were not available. Switching the Windows desktop from 32-bit to 16-bit colour and launching the game once more reached the same title screen, but the centre was still missing its menu. No game files were changed. The black rectangle remains an unresolved, suspected virtual machine graphics problem. Gameplay was not tested.
+
+Not tested yet: gameplay from the LanDisc drive on Windows, Windows 10/11, DVDs, later SafeDisc versions, SecuROM and other schemes. The CloneCD test used a CCD/IMG/SUB set assembled from a raw disc dump, not a dump made by CloneCD itself. Only synthetic Alcohol images have been tested.

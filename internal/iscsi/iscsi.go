@@ -154,6 +154,7 @@ type conn struct {
 	expCmdSN  uint32
 	cmdSNInit bool
 	maxRecv   int
+	position  discPosition
 }
 
 func (s *Server) serveConn(nc net.Conn) {
@@ -622,6 +623,7 @@ func (cn *conn) scsi(h, data []byte) error {
 			// LOGICAL BLOCK ADDRESS OUT OF RANGE
 			return cn.check(itt, h, 0x05, 0x21, 0x00)
 		}
+		cn.setPosition(int64(lba) + int64(nblk) - 1)
 		buf := make([]byte, int(nblk)*2048)
 		sl, _ := cn.current()
 		f, err := os.Open(sl.ISOPath)
@@ -639,6 +641,9 @@ func (cn *conn) scsi(h, data []byte) error {
 		if e, d := cn.rawDisc(); d != nil && cn.reproduceErrors(e) {
 			if bad := d.FirstBad(int64(lba), int64(nblk)); bad >= 0 {
 				mode := cn.recovery()[2]
+				if mode&recoveryRC == 0 {
+					cn.setPosition(bad)
+				}
 				end := (bad - int64(lba)) * 2048
 				switch {
 				case mode&recoveryRC != 0:

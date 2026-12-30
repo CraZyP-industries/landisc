@@ -128,13 +128,13 @@ func synthQ(d *rawdisc.Disc, lba int64) []byte {
 	dlba := lba + d.Base()
 	q := make([]byte, 16)
 	if dlba >= d.LeadOut {
-		q[0] = 0x14
+		q[0] = 0x41
 		q[1] = 0xaa
 		q[2] = 0x01
 	} else {
 		t := trackAt(d, dlba)
-		q[0] = 0x10 | t.Control
-		q[1] = byte(t.Number)
+		q[0] = t.Control<<4 | 0x01
+		q[1] = discNumber(t.Number)
 		if dlba < t.Start {
 			q[2] = 0x00 // pregap
 			rel := t.Start - dlba - 1

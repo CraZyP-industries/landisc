@@ -70,6 +70,8 @@ type Disc struct {
 	bad      []bool
 	badCount int
 	badReady bool
+	ids      identificationCache
+	ccdTOC   [][11]byte
 }
 
 func sibling(path, ext string) string {
@@ -421,6 +423,7 @@ func (d *Disc) openCCD(path string) error {
 		}
 	}
 	d.Format = "ccd/img"
+	d.ccdTOC = loadCCDTOC(path)
 	if sub := sibling(path, ".sub"); sub != "" {
 		d.openSub(sub, 0)
 		d.Format = "ccd/img/sub"

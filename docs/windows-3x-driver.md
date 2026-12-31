@@ -58,3 +58,41 @@ WIN
 ### Self-Test Mode (`/T`)
 
 Passing `/T` (e.g. `LANCDX.COM /L:D /T`) binds `LANCDX.COM` to its built-in clean-room CD-ROM stub device so `INT 2Fh AX=15xxh` and `WIN3XCHK.COM` can be verified in DOSBox / DOSBox-X without a Crynwr packet driver.
+
+---
+
+## 5. 386 Enhanced Mode VxD (`LANDISC.386`)
+
+Status: **Implemented and live-tested in Windows 3.1 386 Enhanced Mode (`WIN /3`) over UDP NetDrive**
+
+In Windows 3.1 and Windows for Workgroups 3.11 **386 Enhanced Mode**, Windows
+runs protected-mode applications (File Manager, `LANDISC16.EXE`, games) in the
+System VM alongside V86 DOS boxes. `LANDISC.386` (`drivers/win3x/landisc386/`)
+is a clean-room MIT 32-bit Ring-0 Windows 3.1 LE VxD (`DDB_SDK_Version = 0x030A`,
+OEM Device ID `0x7C44`, built with free `i686-w64-mingw32-gcc/ld` and
+`le386_pack.py`) that virtualizes and serializes the real-mode `LANDRV.SYS` +
+`MSCDEX`/`SHSUCDX`/`LANCDX.COM` stack across VMs:
+
+- **Cross-VM Serialization**: Hooks V86 `INT 2Fh` (`Hook_V86_Int_Chain`) and
+  serializes `AX=1500h..1510h` through VMM critical sections
+  (`Begin_Critical_Section` / `End_Critical_Section`), preventing concurrent VMs
+  from re-entering `LANDRV.SYS` or colliding on the Crynwr packet driver.
+- **Protected-Mode `INT 2Fh 15xxh` Translation**: Installs a PM `INT 2Fh`
+  callback (`Allocate_PM_Call_Back` + `Set_PM_Int_Vector`) that chains all
+  non-MSCDEX calls untouched and translates PM `ES:BX` buffers (including nested
+  `1510h` IOCTL and `READ LONG` cooked 2048-byte / raw 2352-byte transfers)
+  through a 4 KB global V86 bounce buffer (`_Allocate_Global_V86_Data_Area`),
+  preserving `CF` and error codes (`ERR_READ_FAULT` `0Bh`, `ERR_CRC` `04h`).
+- **Per-VM Media-Change Coherence**: Tracks a global media-change epoch across
+  up to 32 VMs so a hot-swap observed by one VM is still delivered once as
+  `0xFF` (`MEDIA_CHANGED`) on `IOCTL 09h` in every other VM.
+- **Diagnostic API**: Exposes `INT 2Fh AX=1684h, BX=0x7C44` for `WIN386CK.COM`
+  to verify `LANDISC.386` status, bounce segment, epoch, and V86/PM/serialized
+  call counters.
+
+### Installation
+
+1. Copy `LANDISC.386` to `C:\WINDOWS\SYSTEM\LANDISC.386`.
+2. Add `device=LANDISC.386` under `[386Enh]` in `C:\WINDOWS\SYSTEM.INI`.
+3. Start Windows in 386 Enhanced Mode (`WIN /3`) and run `WIN386CK.COM` in a
+   DOS box to verify `LANDISC.386 ACTIVE`.

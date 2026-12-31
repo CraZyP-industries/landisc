@@ -747,6 +747,9 @@ func (cn *conn) scsi(h, data []byte) error {
 	case 0x4b: // PAUSE/RESUME
 		return cn.handlePauseResume(itt, h, cdb, lunChanged)
 
+	case 0xba: // SCAN
+		return cn.handleScan(itt, h, cdb, lunChanged)
+
 	case 0x4e: // STOP PLAY/SCAN
 		if ok, err := cn.audioReady(itt, h, lunChanged); !ok {
 			return err
@@ -1084,7 +1087,7 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 		recovery = recoveryPage{0x01, 0x0a, recoveryChange, 0xff}
 	}
 	page01 := recovery[:]
-	page0e := []byte{0x0e, 0x0e, 0x04, 0x00, 0x00, 0x00, 0x00, 0x4b, 0x01, 0xff, 0x02, 0xff, 0x00, 0x00, 0x00, 0x00}
+	page0e := cn.audioControlPage()
 	// Page 0x2A: MM Capabilities and Mechanical Status (read-only CD-ROM, tray, lock, eject)
 	page2a := []byte{
 		0x2a, 0x18, // page code 0x2A, page length 24

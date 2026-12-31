@@ -40,6 +40,7 @@ type Server struct {
 	Started         time.Time
 	Version         string
 	Services        func() map[string]bool
+	Audio           AudioProvider
 	Log             *slog.Logger
 
 	Boot interface {
@@ -546,6 +547,10 @@ func (s *Server) apiSlot(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
 		apiError(w, 404, "slot_not_found", "no slot")
+		return
+	}
+	if len(parts) >= 3 && parts[1] == "audio" {
+		s.handleSlotAudio(w, r, parts[0], parts[2])
 		return
 	}
 	name := parts[0]

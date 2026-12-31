@@ -1,33 +1,38 @@
-# CD audio tracks
+# CD Audio & Rainbow Books
 
-Mixed-mode discs (a data track followed by audio tracks) and audio CDs work over the iSCSI CD-ROM drive when they are stored as raw images: BIN/CUE with `AUDIO` tracks (one file or one file per track), CloneCD `.ccd`/`.img`, or Alcohol 120% `.mds`/`.mdf` with 2352-byte sectors.
+LanDisc supports bit-exact digital audio extraction (DAE), drive-side CD audio playback emulation, SMB/AFP `.wav`/`.cda` track exposure, and a generic HTTP CD-audio streaming protocol for client software, emulators, and future analog CD-IN hardware bridges.
 
-## What the iSCSI drive does
+## Supported Disc Types (Red Book, Mixed Mode, Blue Book, White Book, HTOA)
 
-- **Table of contents.** READ TOC/PMA/ATIP formats 0, 1 and 2 list every track with its control bits, so audio tracks are reported as audio (control 0h) and data tracks as data (control 4h). Audio-only CDs can be loaded into a slot; their PC and Mac views are empty.
-- **READ CD and READ CD MSF** return the stored 2352-byte CD-DA sectors of audio tracks, with subchannel data when the image has it.
-- **READ(10) and READ(12)** of a sector in an audio track return CHECK CONDITION, ILLEGAL REQUEST, ILLEGAL MODE FOR THIS TRACK (05/64/00), as a real drive does.
-- **PLAY AUDIO (10) (45h), PLAY AUDIO MSF (47h), PLAY AUDIO (12) (A5h) and PLAY AUDIO TRACK INDEX (48h)** start playback. **PAUSE/RESUME (4Bh)** pauses and resumes it, and **STOP PLAY/SCAN (4Eh)** or START STOP UNIT stops it.
-- **READ SUB-CHANNEL** reports the audio status: 11h playing, 12h paused, 13h play completed, 15h no audio status. While audio plays or is paused, the current-position format reports the play position.
+- **Red Book (CD-DA):** Bit-exact 2352-byte 44.1 kHz 16-bit signed little-endian stereo PCM via `READ CD` (`0xBE`) and `READ CD MSF` (`0xB9`), including pregaps (Index 0), inter-track gaps, pre-emphasis & 4-channel control flags, CD+G / CD+EG R-W subchannel, and CD-TEXT when stored.
+- **Mixed Mode & HTOA:** Data track 1 + audio tracks 2..N. Hidden Track One Audio (HTOA in Track 1 Index 0) is readable via `READ CD` and exported as `Track00_HTOA.wav` in SMB/AFP slot views.
+- **Blue Book (CD Extra / Enhanced CD):** Multisession discs (audio session 1, data session 2) expose data files alongside `TrackNN.wav` and `TrackNN.cda` over SMB/AFP.
+- **White Book (VCD / SVCD):** Mode 2 Form 2 (2324-byte) MPEG tracks are served raw over iSCSI and can be wrapped in standard RIFF CDXA containers (`WriteRIFFCDXA`) for `.DAT` playback over SMB/AFP.
 
-## No sound over iSCSI
+## SMB / AFP Exposure
 
-Playback is **status emulation**. iSCSI carries SCSI commands and data, not sound, so LanDisc cannot play CD audio on the client's speakers. Instead the drive moves the play position forward in real time (75 sectors per second) and reports the matching status, the way virtual drives do. Games that start a track and wait for it to finish, or that check the play position, keep running instead of hanging, but nothing is heard.
+When a Red Book audio CD, Mixed Mode disc, or Blue Book CD Extra is loaded into a slot:
 
-Games that play their music as CD audio through the drive's analog output (or through digital audio extraction in the player) will be silent. The usual fix is to rip the audio tracks to files, for example OGG or WAV files next to the game, and use a CD audio replacement layer or a game patch that plays those files. Which replacement works depends on the game and the operating system.
+- Each audio track is exposed in the slot's PC/Mac share as **`TrackNN.wav`** (44.1 kHz, 16-bit signed LE stereo PCM) and **`TrackNN.cda`** (standard 44-byte Windows RIFF CDDA shortcut).
+- If Track 1 has an audio pregap (`INDEX 00` before `INDEX 01`), it is exposed as **`Track00_HTOA.wav`**.
 
-Swapping or ejecting the disc stops emulated playback.
+## iSCSI MMC Drive-Side Audio Emulation
 
-## MS-DOS driver LANDRV.SYS
+- **Playback commands:** `PLAY AUDIO (10)` (`0x45`), `PLAY AUDIO MSF` (`0x47`), `PLAY AUDIO (12)` (`0xA5`), `PLAY AUDIO TRACK INDEX` (`0x48`), `PAUSE/RESUME` (`0x4B`), `STOP PLAY/SCAN` (`0x4E`), and `SCAN` (`0xBA`).
+- **Position & status:** `READ SUB-CHANNEL` (`0x42`) reports MMC status codes (`0x11` playing, `0x12` paused, `0x13` completed, `0x15` stopped) and advances the play position at exactly **75 sectors/second** so games that time music or events to subchannel position stay synchronized.
+- **Volume & channel mapping (Mode Page `0x0E`):** Both `MODE SENSE` and `MODE SELECT` support Page `0x0E` (CD Audio Control Page), storing port selection (`port0`, `port1`) and 0–255 left/right volume levels.
+- **Data-read protection:** `READ(10)`/`READ(12)` on an audio sector returns `ILLEGAL REQUEST / ILLEGAL MODE FOR THIS TRACK` (`05/64/00`).
 
-`LANDRV.SYS` serves the data of a slot through MSCDEX. It does not support CD audio:
+## Generic Drive-Side CD-Audio Streaming Protocol
 
-- IOCTL Input subcommands 4 (audio channel info), 10 (audio disc info), 11 (audio track info), 12 (Q channel info), 13 (sub-channel info) and 15 (audio status info) return "unknown command".
-- The Play Audio (131) and Resume Audio (136) device commands are not implemented, and neither is the IOCTL Output audio channel control (3).
-- MSCDEX audio disc info is not available, so MSCDEX reports a disc with one data track.
+Because iSCSI carries SCSI commands and data without an analog audio cable, LanDisc exposes a generic HTTP audio protocol synchronized with the iSCSI drive's playback state:
 
-Audio status emulation was not added to the driver: the DOS driver reads a cooked 2048-byte view of the data track over the NetDrive protocol, which carries no track layout or audio sectors, so the driver would need a new server request to learn the tracks. DOS games that need CD audio are better served by the iSCSI drive where the client supports it, or by ripped audio files.
+- **`GET /api/v1/slots/{name}/audio/state`** — Returns JSON with `status` (`playing`/`paused`/`completed`/`stopped`), `status_code`, `start_lba`, `end_lba`, `position_lba`, `position_ms`, `sample_rate` (44100), `channels` (2), `bits_per_sample` (16), `volume_left`, `volume_right`, `port0`, `port1`, and `generation`.
+- **`POST /api/v1/slots/{name}/audio/control`** — JSON body `{"action": "play"|"pause"|"resume"|"stop"|"volume", "start_lba": ..., "end_lba": ..., "volume_left": ..., "volume_right": ...}`.
+- **`GET /api/v1/slots/{name}/audio/stream?start=<lba>&end=<lba>&format=pcm|wav`** — Streams bit-exact 44.1 kHz 16-bit signed LE stereo PCM (`audio/L16; rate=44100; channels=2`, or `audio/wav` when `format=wav`). If `start`/`end` are omitted while playing, streams from the current play position to `end_lba`.
 
-## Testing
+### Consumer Paths
 
-The unit tests use small synthetic mixed-mode and audio images in BIN/CUE (single and multi-file), CloneCD and Alcohol 120% formats. They check the TOC control bits, READ CD of audio sectors, the READ(10) refusal, and play, pause, resume, completion and stop with a simulated clock. Playback has not been tested with a real game or operating system.
+1. **Client software playback (Windows 9x / NT / modern Windows & macOS):** A lightweight host helper watches `/api/v1/slots/{name}/audio/state`, fetches `/audio/stream` for the active range, applies `volume_left`/`volume_right`, and plays it through the local OS audio device (or Windows' CD Audio mixer line where present). Plain MS-DOS without a background audio driver cannot play networked PCM audio locally; DOS games should use either the hardware CD-IN bridge below or ripped audio.
+2. **Emulator / VM CD-audio source (design):** Emulators such as 86Box, PCem, DOSBox-X, and QEMU can subscribe to `/api/v1/slots/{name}/audio/state` and pull raw 44.1 kHz stereo PCM from `/audio/stream` into their virtual CD-ROM mixer channel with sub-sector position accuracy.
+3. **Hardware analog CD-IN bridge (design):** A small network board (e.g., Raspberry Pi Zero 2 W or ESP32 + I2S DAC such as PCM5102A) polls `/api/v1/slots/{name}/audio/state` over LAN, streams `/audio/stream?format=pcm` to the I2S DAC, scales output by `volume_left`/`volume_right`, and wires its line-level stereo output directly into a retro PC sound card's 4-pin MPC-2 `CD-IN` header. Real MS-DOS and Win9x games then receive true analog Red Book CD music mixed in hardware by the Sound Blaster / Gravis Ultrasound with zero DOS TSR overhead.

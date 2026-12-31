@@ -72,6 +72,7 @@ type Image struct {
 	udf     *udf.Volume
 	hfs     *hfs.Volume
 	cueR    *cue.Reader
+	rd      *rawdisc.Disc
 	rawMode string // e.g. "mode2/2352" for raw sectors
 	audio   bool   // audio-only CD: no file system, raw sectors served over iSCSI
 	audioN  int    // number of audio tracks on an audio-only CD
@@ -93,6 +94,7 @@ func Open(path string) (*Image, error) {
 		if err != nil {
 			return nil, err
 		}
+		im.rd = rd
 		im.closers = append(im.closers, rd)
 		im.ra = &rawCooked{d: rd}
 		im.rawMode = rd.Format
@@ -168,6 +170,7 @@ func (im *Image) openAudioOnly(path string) bool {
 	if err != nil {
 		return false
 	}
+	im.rd = rd
 	im.closers = append(im.closers, rd)
 	im.ra = &rawCooked{d: rd}
 	im.rawMode = rd.Format
@@ -312,9 +315,16 @@ func safeJoin(root, rel string) (string, bool) {
 func (im *Image) ExtractPC(dst string, opt Options) (files int, written int64, err error) {
 	switch {
 	case im.audio:
-		return 0, 0, nil
+		return extractAudioTracks(im.rd, dst)
 	case im.iso != nil:
-		return im.iso.Extract(dst, iso9660.ExtractOptions{Pref: iso9660.NamePreference(opt.PCNames), Symlinks: opt.Symlinks})
+		files, written, err = im.iso.Extract(dst, iso9660.ExtractOptions{Pref: iso9660.NamePreference(opt.PCNames), Symlinks: opt.Symlinks})
+		if err == nil {
+			af, aw, aerr := im.extractCompanionAudio(dst)
+			files += af
+			written += aw
+			err = aerr
+		}
+		return files, written, err
 	case im.udf != nil:
 		return im.extractUDF(dst)
 	case im.hfs != nil:
@@ -495,4 +505,29 @@ func (r *rawCooked) ReadAt(p []byte, off int64) (int, error) {
 		done += n
 	}
 	return done, nil
+}
+
+func (im *Image) extractCompanionAudio(dst string) (int, int64, error) {
+	rd := im.rd
+	if rd == nil && im.cueR != nil && len(im.cueR.Sheet().AudioTracks()) > 0 {
+		opened, err := rawdisc.Open(im.Path, 0)
+		if err == nil {
+			defer opened.Close()
+			rd = opened
+		}
+	}
+	if rd == nil {
+		return 0, 0, nil
+	}
+	hasAudio := false
+	for _, tr := range rd.Tracks {
+		if tr.Audio {
+			hasAudio = true
+			break
+		}
+	}
+	if !hasAudio {
+		return 0, 0, nil
+	}
+	return extractAudioTracks(rd, dst)
 }

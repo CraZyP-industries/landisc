@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- BlindWrite 5/6 (`.b6t`/`.b6i` and `.b5t`/`.b5i`) optical disc image support: descriptor parsing for sessions, tracks, pregaps, raw 2352-byte and cooked 2048-byte sectors, linear 96-byte PW and 16-byte Q subchannel data, library companion indexing, and bad-EDC read-error reproduction over iSCSI and NetDrive.
+
 - Fix: the NetDrive server now reports raw-image sectors with a bad EDC or a broken sync pattern as read errors, for the DOS, Windows 3.x and Classic Mac drivers. It is on by default and uses the same settings as iSCSI: `iscsi.reproduce_read_errors`, `iscsi.read_errors_off` and per-image `.landisc` files. See `docs/protected-discs.md`.
 
 ## 0.6.0 - 2026-12-31

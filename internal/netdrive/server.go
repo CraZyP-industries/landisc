@@ -521,15 +521,15 @@ func (s *Server) readAhead(sess *session, h header, hint readHint) [][]byte {
 	return out
 }
 
-
 // handleMediaStatus handles the optional LanDisc v0.4.0 op 9 (Media Status).
 // It reports the current slot generation, loaded/slot-backed flags, and sector
 // count without failing when a slot has been swapped or ejected.
 //
 // Reply payload (10 bytes after header):
-//   0..3  generation   (uint32 LE, low 32 bits of current slot generation)
-//   4..5  flags        (uint16 LE: bit 0 = loaded, bit 1 = slot-backed)
-//   6..9  sector_count (uint32 LE, 2048-byte sectors for optical, blockSize blocks otherwise)
+//
+//	0..3  generation   (uint32 LE, low 32 bits of current slot generation)
+//	4..5  flags        (uint16 LE: bit 0 = loaded, bit 1 = slot-backed)
+//	6..9  sector_count (uint32 LE, 2048-byte sectors for optical, blockSize blocks otherwise)
 func (s *Server) handleMediaStatus(sess *session, h header) []byte {
 	var gen uint32
 	var flags uint16

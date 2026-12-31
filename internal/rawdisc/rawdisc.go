@@ -8,6 +8,7 @@
 //   - a bare .bin/.img with 2352-byte sectors
 //   - CloneCD .ccd with its .img (2352-byte sectors) and optional .sub
 //   - Alcohol 120% .mds with its .mdf (2352-byte sectors, or 2448 with subchannel)
+//   - BlindWrite 5/6 .b6t/.b5t with its .b6i/.b5i (2352-byte sectors, or 2368/2448 with subchannel)
 //
 // Images with cooked 2048-byte sectors (plain ISO, MODE1/2048 cues) are not
 // raw discs; Open returns ErrNotRaw for them.
@@ -45,14 +46,23 @@ type Track struct {
 	Session int
 }
 
+// Subchannel layout stored inline after each sector in a segment.
+const (
+	subNone     = iota
+	subPacked96 // 96 interleaved PW bytes (Alcohol MDS/MDF)
+	subLinear96 // 96 deinterleaved PW bytes (BlindWrite B6T/B6I)
+	subQ16      // 16-byte Q subchannel: 12 Q bytes + 4 trailing bytes (BlindWrite B6T/B6I)
+)
+
 type segment struct {
-	f     *os.File
-	off   int64 // byte offset in f of the first sector
-	n     int64 // sectors
-	start int64 // disc LBA of the first sector
-	size  int64 // stored bytes per sector (2352 or 2448)
-	audio bool
-	store byte // how the sector is stored in the file (storeRaw...)
+	f       *os.File
+	off     int64 // byte offset in f of the first sector
+	n       int64 // sectors
+	start   int64 // disc LBA of the first sector
+	size    int64 // stored bytes per sector (2352, 2368, 2448, etc.)
+	audio   bool
+	store   byte // how the sector is stored in the file (storeRaw...)
+	subKind byte // inline subchannel layout (subNone...)
 }
 
 // Disc is an opened raw disc image.
@@ -73,6 +83,7 @@ type Disc struct {
 	badReady bool
 	ids      identificationCache
 	ccdTOC   [][11]byte
+	b6tMCN   string
 }
 
 func sibling(path, ext string) string {
@@ -106,6 +117,8 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		err = d.openCCD(path)
 	case ".mds":
 		err = d.openMDS(path)
+	case ".b6t", ".b5t":
+		err = d.openB6T(path)
 	default:
 		err = d.openBare(path)
 	}
@@ -540,11 +553,28 @@ func (d *Disc) Subchannel(lba int64) []byte {
 	if !found || !s.hasSub() {
 		return nil
 	}
-	packed := make([]byte, subSize)
-	if n, _ := s.f.ReadAt(packed, off+s.mainSize()); n != subSize {
-		return nil
+	switch s.subKind {
+	case subLinear96:
+		buf := make([]byte, subSize)
+		if n, _ := s.f.ReadAt(buf, off+s.mainSize()); n != subSize {
+			return nil
+		}
+		return buf
+	case subQ16:
+		q := make([]byte, 16)
+		if n, _ := s.f.ReadAt(q, off+s.mainSize()); n != 16 {
+			return nil
+		}
+		out := make([]byte, subSize)
+		copy(out[12:24], q[:12])
+		return out
+	default:
+		packed := make([]byte, subSize)
+		if n, _ := s.f.ReadAt(packed, off+s.mainSize()); n != subSize {
+			return nil
+		}
+		return unpackSub(packed)
 	}
-	return unpackSub(packed)
 }
 
 // unpackSub converts Alcohol's interleaved subchannel (each byte holds one

@@ -194,7 +194,11 @@ func (d *Disc) openMDS(path string) error {
 		if n <= 0 {
 			continue
 		}
-		d.segments = append(d.segments, segment{f: f, off: e.off, n: n, start: start, size: ss, audio: audio, store: store})
+		subKind := byte(subNone)
+		if main != ss {
+			subKind = subPacked96
+		}
+		d.segments = append(d.segments, segment{f: f, off: e.off, n: n, start: start, size: ss, audio: audio, store: store, subKind: subKind})
 		mode := 1
 		switch e.mode & 0x0f {
 		case 0x1, 0x9:
@@ -274,8 +278,11 @@ func expandSector(store byte, src []byte, dlba int64, audio bool) []byte {
 	return s
 }
 
-// storedMain returns the stored main-channel size of a segment.
+// mainSize returns the stored main-channel size of a segment.
 func (s segment) mainSize() int64 {
+	if s.subKind == subQ16 && s.size > 16 {
+		return s.size - 16
+	}
 	if s.size == rawSector+subSize || s.size > rawSector && s.store == storeRaw {
 		return rawSector
 	}
@@ -286,6 +293,9 @@ func (s segment) mainSize() int64 {
 }
 
 func (s segment) hasSub() bool {
+	if s.subKind != subNone {
+		return true
+	}
 	switch s.size {
 	case rawSector + subSize, 2048 + subSize, 2336 + subSize, 2324 + subSize, 2328 + subSize:
 		return true

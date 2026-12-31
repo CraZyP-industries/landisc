@@ -72,6 +72,10 @@ var registry = func() []FormatInfo {
 		fi(".chd", "chd", "MAME Compressed Hunks of Data (CD/DVD/hard disk)", MediaOptical, false, pcAll...),
 		fi(".mdf", "mdf", "Alcohol 120% media image", MediaOptical, false, pcAll...),
 		fi(".mds", "mds", "Alcohol 120% descriptor", MediaOptical, false, pcAll...),
+		fi(".b6i", "b6i", "BlindWrite 6 media image", MediaOptical, false, pcAll...),
+		fi(".b6t", "b6t", "BlindWrite 6 descriptor", MediaOptical, false, pcAll...),
+		fi(".b5i", "b5i", "BlindWrite 5 media image", MediaOptical, false, pcAll...),
+		fi(".b5t", "b5t", "BlindWrite 5 descriptor", MediaOptical, false, pcAll...),
 		fi(".nrg", "nrg", "Nero Burning ROM image", MediaOptical, false, pcAll...),
 		fi(".ccd", "ccd", "CloneCD descriptor", MediaOptical, false, pcAll...),
 		fi(".cdi", "cdi", "DiscJuggler image", MediaOptical, false, pcAll...),
@@ -164,7 +168,7 @@ var registry = func() []FormatInfo {
 	}
 	for i := range r {
 		switch r[i].Extension {
-		case ".cue", ".mds", ".ccd":
+		case ".cue", ".mds", ".ccd", ".b6t", ".b5t":
 			r[i].Descriptor = true
 		}
 	}
@@ -376,6 +380,10 @@ func HeaderHint(ext string, h []byte) string {
 	case ".chd":
 		if has(h, 0, "MComprHD") {
 			return "MComprHD"
+		}
+	case ".b6t", ".b5t":
+		if has(h, 0, "BWT5 STREAM SIGN") {
+			return "BWT5"
 		}
 	}
 	return ""

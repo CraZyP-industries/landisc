@@ -89,6 +89,7 @@ type Disc struct {
 	dvdBCA    []byte
 	dvdStruct []byte
 	ecm       *ecmReader
+	chd       *chdReader
 }
 
 // DPM holds Data Position Measurement timing data recorded in an Alcohol MDS
@@ -194,6 +195,8 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		err = d.openTOC(path)
 	case ".ecm":
 		err = d.openECM(path)
+	case ".chd":
+		err = d.openCHD(path)
 	default:
 		err = d.openBare(path)
 	}
@@ -201,7 +204,7 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		d.Close()
 		return nil, err
 	}
-	if len(d.segments) == 0 && d.ecm == nil {
+	if len(d.segments) == 0 && d.ecm == nil && d.chd == nil {
 		d.Close()
 		return nil, ErrNotRaw
 	}
@@ -227,6 +230,10 @@ func (d *Disc) Close() error {
 	if d.ecm != nil {
 		d.ecm.Close()
 		d.ecm = nil
+	}
+	if d.chd != nil {
+		d.chd.Close()
+		d.chd = nil
 	}
 	return nil
 }
@@ -307,6 +314,9 @@ func (d *Disc) openC2() {
 // HasSubchannel reports whether stored subchannel data is available.
 func (d *Disc) HasSubchannel() bool {
 	if d.sub != nil {
+		return true
+	}
+	if d.chd != nil && !d.chd.isDVD && d.chd.unitBytes == chdCDFrame {
 		return true
 	}
 	for _, s := range d.segments {
@@ -593,6 +603,21 @@ func (d *Disc) RawSector(lba int64) (sec []byte, audio bool, ok bool) {
 		}
 		return buf, d.audioAt(dlba), true
 	}
+	if d.chd != nil {
+		dlba := lba + d.base
+		tm, frameIdx, found := d.chd.locateFrame(dlba)
+		if !found {
+			return nil, false, false
+		}
+		unit, err := d.chd.readUnit(frameIdx)
+		if err != nil {
+			return nil, false, false
+		}
+		if d.chd.isDVD || len(unit) == 2048 {
+			return expandSector(storeUser2048, unit[:2048], dlba, false), false, true
+		}
+		return unit[:rawSector], tm.audio, true
+	}
 	s, off, found := d.locate(lba + d.base)
 	if !found {
 		return nil, false, false
@@ -632,6 +657,17 @@ func (d *Disc) audioAt(dlba int64) bool {
 // or nil when the image has none.
 func (d *Disc) Subchannel(lba int64) []byte {
 	dlba := lba + d.base
+	if d.chd != nil && !d.chd.isDVD && d.chd.unitBytes == chdCDFrame {
+		_, frameIdx, found := d.chd.locateFrame(dlba)
+		if !found {
+			return nil
+		}
+		unit, err := d.chd.readUnit(frameIdx)
+		if err != nil || len(unit) < chdCDFrame {
+			return nil
+		}
+		return unpackSub(unit[rawSector:chdCDFrame])
+	}
 	if d.sub != nil {
 		buf := make([]byte, subSize)
 		n, _ := d.sub.ReadAt(buf, (dlba-d.subBase)*subSize)

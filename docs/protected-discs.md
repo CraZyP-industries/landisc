@@ -8,7 +8,7 @@ Some CD software checks that its original disc is in the drive. This is common w
 |---|---|---|---|---|
 | BIN/CUE with MODE1/2352 or MODE2/2352 | Yes | Yes | Only if a matching `.sub` file is next to it | Best choice for protected CDs |
 | CloneCD `.ccd` + `.img` (+ `.sub`) | Yes | Yes | Yes, from `.sub` | The `.ccd` file is loaded as the image |
-| Alcohol 120% `.mds` + `.mdf` | Yes, when the `.mdf` stores 2352-byte sectors | Yes | Yes, when the `.mdf` stores 2448-byte sectors | Cooked 2048-byte MDS images are not raw |
+| Alcohol 120% `.mds` + `.mdf` | Yes | Yes, when the stored sectors include sync and EDC | Yes, when the `.mdf` stores subchannel | Images that store only 2048-byte user data can be loaded, but their missing headers and EDC are rebuilt, so stored read errors are lost |
 | Plain `.iso`, or MODE1/2048 cues | No | No | No | Only the 2048-byte user data is stored, so damaged spots and raw sector data are lost |
 
 A plain ISO can never keep the deliberately unreadable spots that some protection schemes look for. Use a raw image made from the original disc.
@@ -111,6 +111,16 @@ Only the SafeDisc 1.11 disc check in Command & Conquer: Tiberian Sun has been te
 ### Later work
 
 - **Physical timing and density.** This needs a recording of the original disc's sector positions or density, a way to store those measurements, and a model of drive speed, seeking and rotation. Network delay on iSCSI would also make client-side timing hard to reproduce.
-- **MDS/MDF measurements.** LanDisc already reads basic raw sectors and subchannels from MDS/MDF. Reading the extra measurement data would require a documented parser for those fields, validation with images of owned discs, and the timing model above.
+- **MDS/MDF measurements.** LanDisc reads sectors, track layout, sessions, pregaps and subchannels from MDS/MDF. The extra data blocks at the offset in MDS header field 0x54 (called DPM data, or read errors, in public descriptions of the format) are not read. Reading the extra measurement data would require a documented parser for those fields, validation with images of owned discs, and the timing model above.
 - **Twin sectors and weak sectors.** These need an image format that records extra sectors or varying readings, plus drive state that depends on previous reads.
 - **Other disc metadata.** Later work could return recorded TOC entries from other layouts, preserve CUE pregap directives, and report the actual tracks in READ DISC INFORMATION and READ TRACK INFORMATION.
+
+## Alcohol 120% MDS/MDF details
+
+The `.mds` descriptor is loaded as the image, and the sector data comes from the `.mdf` file it names (or the `.mdf` with the same base name). The layout follows the public descriptions in [PSXSPX, MDS/MDF (Alcohol 120%)](https://problemkaputt.de/psxspx-cdrom-disk-images-mds-mdf-alcohol-120.htm) and the libmirage MDS parser ([cdemu](https://github.com/cdemu/cdemu/tree/master/libmirage/images/image-mds)).
+
+- **Tracks and sessions.** Track numbers, start sectors, control flags, modes and session numbers come from the descriptor. The lead-out comes from the A2 entry of the last session. READ TOC formats 0, 1 and 2 use this layout.
+- **Pregaps.** The pregap length in each track's extra block is reported as INDEX 00. Pregap sectors are normally not stored in the MDF, so they are not readable. If the gap between two tracks in the MDF is large enough to hold the pregap, the stored pregap sectors are used.
+- **Sector sizes.** 2352-byte sectors are used as stored. 2448-byte sectors carry 96 bytes of interleaved subchannel. Sectors stored as 2048 (Mode 1 or Mode 2 Form 1 user data), 2336 (Mode 2 without sync) or 2324/2328 (Mode 2 Form 2) bytes are rebuilt into 2352-byte sectors with generated sync, headers and, where missing, EDC. DVD MDS images with 2048-byte sectors are read the same way.
+- **Unreadable spots.** These are found from the stored EDC, as for other raw images. This works only when the MDF stores full 2352-byte sectors.
+- **Not supported yet.** DPM or read-error blocks, DVD disc structures and BCA data, MDF data split across several files, and CD-TEXT.

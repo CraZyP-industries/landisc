@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented the Tiberian Sun title-screen problem on Windows 11 and Windows 10: the main menu was hidden behind the title image, and the cnc-ddraw 7.1.0.0 display shim made it visible. With that shim, Windows 11 reached campaign and skirmish gameplay, and Windows 10 reached campaign gameplay, with the LanDisc disc still mounted.
 - iSCSI CD-ROM/DVD drives answer SCSI GET PERFORMANCE (0xAC). A Type 0 request returns one nominal performance descriptor with a fixed speed (48x CD, 16x DVD). Other types return CHECK CONDITION / INVALID FIELD IN CDB. This stops the repeated `unsupported scsi opcode 0xac` log messages from Windows.
 - Alcohol 120% MDS/MDF: images whose `.mdf` stores 2048, 2336 or 2324-byte sectors, including DVD images, can now be loaded and read as rebuilt raw sectors. Session numbers, INDEX 00 pregaps and stored pregap sectors are read from the descriptor.
 - CD audio over iSCSI: audio-only CDs (BIN/CUE, CloneCD, Alcohol 120%) can be loaded into a slot. PLAY AUDIO (10), PLAY AUDIO MSF, PLAY AUDIO (12) and PLAY AUDIO TRACK INDEX are emulated as play status with a position that advances in real time, with PAUSE/RESUME, STOP PLAY/SCAN and the audio status and play position in READ SUB-CHANNEL. No sound is sent over iSCSI. READ(10)/READ(12) of audio sectors return ILLEGAL MODE FOR THIS TRACK. See `docs/cd-audio.md`.

@@ -71,6 +71,8 @@ Names:
 
 Protocol notes: protocol versions 1, 2 and 3 are accepted. Client type 1 is the DOS block device (512-byte sectors) and client type 2 is the DOS CD-ROM device. The DOS CD-ROM client still talks in 512-byte blocks and multiplies CD sector numbers by four, and the connect reply for client type 2 returns the 2048-byte sector count, the lead-out MSF, and the 64-bit image size. Protocol v3 read-ahead hints are honored. If a slot is swapped or ejected, reads on the old session fail with "medium changed" so the client can reconnect and see the new disc. `GET /api/v1/status` reports `netdrive_enabled` and `netdrive_port`.
 
+If a slot holds a raw CD image and the client reads a sector with a bad EDC, NetDrive returns a read error (result code 1) instead of data. This is on by default and uses the same settings as iSCSI; see [Protected discs](protected-discs.md#what-the-netdrive-server-does-with-a-raw-image).
+
 ## Windows 9x
 
 | `LANDRV.SYS` v0.4.0 + `MSCDEX` 2.25 | Result | Notes |

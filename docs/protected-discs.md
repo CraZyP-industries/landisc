@@ -1,6 +1,6 @@
 # Protected discs
 
-Some CD software checks that its original disc is in the drive. This is common with older games, but it also affects newer software that asks for its disc, and computers that no longer have a CD or DVD drive. LanDisc does not crack, patch or bypass these checks. Instead, the iSCSI CD/DVD drive tries to behave like a real drive, so a full raw image of a disc you own acts like that disc.
+Some CD software checks that its original disc is in the drive. This is common with older games, but it also affects newer software that asks for its disc, and computers that no longer have a CD or DVD drive. LanDisc does not crack, patch or bypass these checks. Instead, the iSCSI CD/DVD drive and the NetDrive server try to behave like a real drive, so a full raw image of a disc you own acts like that disc.
 
 ## Which images keep the disc details
 
@@ -22,9 +22,17 @@ A plain ISO can never keep the deliberately unreadable spots that some protectio
 - **READ TOC (formats 0, 1 and 2)** follows the track layout in the image, including audio tracks on mixed-mode discs. For a CloneCD image with a complete TOC whose logical sector 0 is the start of the disc, format 2 returns the recorded TOC entries, including extra session entries (see the [CloneCD format](https://problemkaputt.de/psxspx-cdrom-disk-images-ccd-img-sub-clonecd.htm)).
 - **C2 error bytes** come from a `.c2` file next to the image if there is one. Without it, bad sectors are reported with all C2 bits set. The drive only says it supports C2 pointers when a `.c2` file is present.
 
+## What the NetDrive server does with a raw image
+
+When a client reads a slot that holds a raw image, NetDrive uses the same EDC checks as iSCSI. This applies to BIN/CUE, bare BIN, CloneCD and Alcohol 120% MDS/MDF images. If any part of the requested range falls in a bad 2048-byte CD sector, the whole read fails: the NetDrive response has result code 1 and an optional text message (`read error: unreadable sector N`, where N is the CD sector), and carries no sector data. Retries of that request get the same error.
+
+Optional protocol v3 read-ahead stops before the first bad sector. The client receives the error when it reads that sector itself. Plain ISOs, floppy and disk images, and library images opened directly by file name are unchanged.
+
+Error reproduction is on by default for NetDrive, as for iSCSI, and the settings under [Turning error reproduction off](#turning-error-reproduction-off) apply to both. This NetDrive behavior is covered by unit tests with synthetic images; it has not been tested with a live DOS, Windows or Mac client.
+
 ## Making images
 
-[`landisc-rip`](disc-rip.md) copies a disc in a local drive to BIN/CUE with raw sectors and subchannel data, and stores sectors it cannot read with a bad EDC, so the iSCSI drive reproduces the read error.
+[`landisc-rip`](disc-rip.md) copies a disc in a local drive to BIN/CUE with raw sectors and subchannel data, and stores sectors it cannot read with a bad EDC, so the iSCSI drive and the NetDrive server reproduce the read error.
 
 ## Read error recovery page
 
@@ -44,7 +52,7 @@ Disabling layered correction with **DCR** (bit 0) does not suppress the error. *
 
 ## Turning error reproduction off
 
-Error reproduction is on by default for raw images. Plain ISOs are never affected.
+Error reproduction is on by default for raw images, over both iSCSI and NetDrive. Plain ISOs are never affected. The existing `iscsi` settings control both servers, including when only NetDrive is enabled.
 
 - Globally: set `iscsi.reproduce_read_errors: false` in `landisc.yaml`.
 - For some images: list them in `iscsi.read_errors_off`, by library path or file name.

@@ -88,6 +88,7 @@ type ISCSI struct {
 	EjectDelay time.Duration `yaml:"eject_delay"`
 	// Advertise is an optional host or host:port sent as TargetAddress in SendTargets.
 	Advertise string `yaml:"advertise"`
+	// These read-error settings also apply to NetDrive, even when iSCSI is disabled.
 	// ReproduceReadErrors makes READ(10)/READ(12) of a raw-image sector that
 	// is stored with a bad EDC fail with a medium error, as a real drive does.
 	// Default true. Plain ISO images are never affected.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix: the NetDrive server now reports raw-image sectors with a bad EDC or a broken sync pattern as read errors, for the DOS, Windows 3.x and Classic Mac drivers. It is on by default and uses the same settings as iSCSI: `iscsi.reproduce_read_errors`, `iscsi.read_errors_off` and per-image `.landisc` files. See `docs/protected-discs.md`.
+
 ## 0.6.0 - 2026-12-31
 
 - Documented Tiberian Sun gameplay on Windows 10 and 11 (#46). The main menu was hidden behind the title image. To play, place the cnc-ddraw 7.1.0.0 display shim as `ddraw.dll` in the game folder, launch the game without administrator rights, and turn off Smart App Control on Windows 11. Campaign and skirmish gameplay were tested on Windows 11, and campaign gameplay on Windows 10, with the LanDisc disc still mounted. See `docs/safediscshim.md`.

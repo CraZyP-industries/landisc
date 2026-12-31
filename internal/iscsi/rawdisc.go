@@ -2,12 +2,7 @@ package iscsi
 
 import (
 	"encoding/binary"
-	"os"
-	"path/filepath"
-	"strings"
 	"sync"
-
-	"gopkg.in/yaml.v3"
 
 	"github.com/CraZyP-industries/landisc/internal/rawdisc"
 )
@@ -52,34 +47,9 @@ func (cn *conn) rawDisc() (*rawEntry, *rawdisc.Disc) {
 	if d, err := rawdisc.Open(sl.SourcePath, cooked); err == nil {
 		e.d = d
 	}
-	e.off = imageErrorsOff(sl.SourcePath) || s.imageListed(sl.Image)
+	e.off = rawdisc.ReadErrorsOff(sl.SourcePath, sl.Image, s.ReadErrorsOff)
 	s.raw.entries[sl.Name] = e
 	return e, e.d
-}
-
-func (s *Server) imageListed(name string) bool {
-	for _, p := range s.ReadErrorsOff {
-		if strings.EqualFold(filepath.ToSlash(p), filepath.ToSlash(name)) || strings.EqualFold(filepath.Base(p), filepath.Base(name)) {
-			return true
-		}
-	}
-	return false
-}
-
-// imageErrorsOff reads an optional sidecar "<image>.landisc" (YAML) with
-// reproduce_read_errors: false.
-func imageErrorsOff(source string) bool {
-	b, err := os.ReadFile(source + ".landisc")
-	if err != nil {
-		return false
-	}
-	var sc struct {
-		Reproduce *bool `yaml:"reproduce_read_errors"`
-	}
-	if yaml.Unmarshal(b, &sc) != nil || sc.Reproduce == nil {
-		return false
-	}
-	return !*sc.Reproduce
 }
 
 // reproduceErrors reports whether bad-EDC sectors of this raw disc must fail

@@ -37,6 +37,26 @@ typedef GET_LENGTH_INFORMATION LD_GET_LENGTH_INFORMATION;
 #define IOCTL_STORAGE_CHECK_VERIFY2 CTL_CODE(IOCTL_STORAGE_BASE, 0x0200, METHOD_BUFFERED, FILE_ANY_ACCESS)
 #endif
 
+#ifndef IOCTL_CDROM_EJECT_MEDIA
+#define IOCTL_CDROM_EJECT_MEDIA CTL_CODE(IOCTL_CDROM_BASE, 0x0202, METHOD_BUFFERED, FILE_READ_ACCESS)
+#endif
+
+#ifndef IOCTL_CDROM_MEDIA_REMOVAL
+#define IOCTL_CDROM_MEDIA_REMOVAL CTL_CODE(IOCTL_CDROM_BASE, 0x0201, METHOD_BUFFERED, FILE_READ_ACCESS)
+#endif
+
+#ifndef IOCTL_DISK_MEDIA_REMOVAL
+#define IOCTL_DISK_MEDIA_REMOVAL CTL_CODE(IOCTL_DISK_BASE, 0x0201, METHOD_BUFFERED, FILE_READ_ACCESS)
+#endif
+
+#ifndef IOCTL_CDROM_GET_DRIVE_GEOMETRY_EX
+#define IOCTL_CDROM_GET_DRIVE_GEOMETRY_EX CTL_CODE(IOCTL_CDROM_BASE, 0x0014, METHOD_BUFFERED, FILE_READ_ACCESS)
+#endif
+
+#ifndef IOCTL_DISK_GET_DRIVE_GEOMETRY_EX
+#define IOCTL_DISK_GET_DRIVE_GEOMETRY_EX CTL_CODE(IOCTL_DISK_BASE, 0x0028, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#endif
+
 typedef enum _LD_DEV_TYPE {
     LD_DEV_CONTROL = 1,
     LD_DEV_CDROM   = 2
@@ -93,6 +113,9 @@ typedef struct _LD_CTL_EXT {
     PDRIVER_OBJECT       DriverObject;
     KMUTEX               UnitsMutex;
     PLD_UNIT_EXT         Units[LANDISC_MAX_UNITS];
+    KSPIN_LOCK           TraceLock;
+    ULONG                TraceSeq;
+    LANDISC_TRACE_ENTRY  Trace[LANDISC_TRACE_CAP];
 } LD_CTL_EXT, *PLD_CTL_EXT;
 
 static PDEVICE_OBJECT g_ControlDevice = NULL;
@@ -103,6 +126,29 @@ static VOID NTAPI LanDiscUnload(PDRIVER_OBJECT DriverObject);
 static NTSTATUS NTAPI LanDiscCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp);
 static NTSTATUS NTAPI LanDiscRead(PDEVICE_OBJECT DeviceObject, PIRP Irp);
 static NTSTATUS NTAPI LanDiscDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp);
+static NTSTATUS NTAPI LanDiscUnhandledMajor(PDEVICE_OBJECT DeviceObject, PIRP Irp);
+
+static VOID LanDiscTraceRecord(UCHAR major, UCHAR minor, UCHAR flags, UCHAR extra,
+                               ULONG code, ULONG arg1, ULONG arg2, NTSTATUS status) {
+    PLD_CTL_EXT ctl;
+    KIRQL oldIrql;
+    ULONG idx;
+    if (g_ControlDevice == NULL) return;
+    ctl = (PLD_CTL_EXT)g_ControlDevice->DeviceExtension;
+    KeAcquireSpinLock(&ctl->TraceLock, &oldIrql);
+    ctl->TraceSeq++;
+    idx = (ctl->TraceSeq - 1u) % LANDISC_TRACE_CAP;
+    ctl->Trace[idx].Seq    = ctl->TraceSeq;
+    ctl->Trace[idx].Major  = major;
+    ctl->Trace[idx].Minor  = minor;
+    ctl->Trace[idx].Flags  = flags;
+    ctl->Trace[idx].Extra  = extra;
+    ctl->Trace[idx].Code   = code;
+    ctl->Trace[idx].Arg1   = arg1;
+    ctl->Trace[idx].Arg2   = arg2;
+    ctl->Trace[idx].Status = (ULONG)status;
+    KeReleaseSpinLock(&ctl->TraceLock, oldIrql);
+}
 
 /* Helper: format \Device\LanDiscCdRomN without needing swprintf from CRT */
 static VOID LanDiscFormatDeviceName(WCHAR *buf, ULONG unitIndex) {
@@ -241,10 +287,19 @@ static NTSTATUS LanDiscExecScsi(
     status = LanDiscSubmitScsi(unit, cdb, cdbLen, dataDir, dataBuf, expectedDataLen,
                                30, &scsiStatus, sense, &senseLen, outDataLen);
     if (!NT_SUCCESS(status)) {
+        LanDiscTraceRecord(0, 0, 1, cdb[0], 0xFF000000u, expectedDataLen, 0, status);
         return status;
     }
 
     mapped = ld_sense_to_ntstatus(scsiStatus, sense, senseLen);
+    {
+        LANDISC_SENSE_INFO si;
+        ULONG scode = ((ULONG)scsiStatus << 24);
+        if (scsiStatus != LD_SCSI_STATUS_GOOD && ld_parse_sense(sense, senseLen, &si) == 0) {
+            scode |= ((ULONG)si.SenseKey << 16) | ((ULONG)si.Asc << 8) | (ULONG)si.Ascq;
+        }
+        LanDiscTraceRecord(0, 0, 1, cdb[0], scode, expectedDataLen, outDataLen ? *outDataLen : 0, (NTSTATUS)mapped);
+    }
     if (mapped == LD_NTSTATUS_VERIFY_REQUIRED || mapped == LD_NTSTATUS_MEDIA_CHANGED) {
         InterlockedIncrement((PLONG)&unit->MediaChangeCount);
         if (unit->DeviceObject->Vpb && (unit->DeviceObject->Vpb->Flags & VPB_MOUNTED)) {
@@ -564,6 +619,11 @@ static NTSTATUS LanDiscControlIoctl(PLD_CTL_EXT ctl, PIRP Irp, PIO_STACK_LOCATIO
     case IOCTL_LANDISC_NOTIFY_MEDIA_CHANGE: {
         LANDISC_UNIT_SELECT *sel;
         PLD_UNIT_EXT unit;
+        UCHAR cdb[LANDISC_MAX_CDB];
+        UCHAR cdbLen = 0;
+        ULONG attempt;
+        LARGE_INTEGER delay;
+
         if (irpSp->Parameters.DeviceIoControl.InputBufferLength < sizeof(LANDISC_UNIT_SELECT)) {
             return STATUS_BUFFER_TOO_SMALL;
         }
@@ -575,6 +635,32 @@ static NTSTATUS LanDiscControlIoctl(PLD_CTL_EXT ctl, PIRP Irp, PIO_STACK_LOCATIO
         if (unit == NULL) {
             return STATUS_NO_SUCH_DEVICE;
         }
+
+        /*
+         * Wait out any brief simulated tray-open gap (02/3A/00) and consume
+         * pending Unit Attention (06/28/00) so the drive is immediately ready
+         * for CDFS volume verification on the very next dir/vol access.
+         */
+        ld_cdb_test_unit_ready(cdb, &cdbLen);
+        delay.QuadPart = -2500000LL; /* 250 ms relative */
+        for (attempt = 0; attempt < 16 && !unit->Detaching; attempt++) {
+            NTSTATUS st = LanDiscExecScsi(unit, cdb, cdbLen, LANDISC_DIR_NONE, NULL, 0, NULL);
+            if (NT_SUCCESS(st)) {
+                break;
+            }
+            if (st == (NTSTATUS)LD_NTSTATUS_VERIFY_REQUIRED ||
+                st == (NTSTATUS)LD_NTSTATUS_MEDIA_CHANGED) {
+                /* Unit attention consumed; re-probe immediately to confirm ready */
+                continue;
+            }
+            if (st == (NTSTATUS)LD_NTSTATUS_NO_MEDIA_IN_DEVICE ||
+                st == (NTSTATUS)LD_NTSTATUS_DEVICE_NOT_READY) {
+                KeDelayExecutionThread(KernelMode, FALSE, &delay);
+                continue;
+            }
+            break;
+        }
+
         InterlockedIncrement((PLONG)&unit->MediaChangeCount);
         if (unit->DeviceObject->Vpb && (unit->DeviceObject->Vpb->Flags & VPB_MOUNTED)) {
             unit->DeviceObject->Flags |= DO_VERIFY_VOLUME;
@@ -602,6 +688,28 @@ static NTSTATUS LanDiscControlIoctl(PLD_CTL_EXT ctl, PIRP Irp, PIO_STACK_LOCATIO
         out->UnitCount = count;
         KeReleaseMutex(&ctl->UnitsMutex, FALSE);
         Irp->IoStatus.Information = sizeof(LANDISC_QUERY_UNITS_OUT);
+        return STATUS_SUCCESS;
+    }
+
+    case IOCTL_LANDISC_READ_TRACE: {
+        LANDISC_TRACE_OUT *out;
+        KIRQL oldIrql;
+        ULONG total, count, start, i;
+        if (irpSp->Parameters.DeviceIoControl.OutputBufferLength < sizeof(LANDISC_TRACE_OUT)) {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        out = (LANDISC_TRACE_OUT *)Irp->AssociatedIrp.SystemBuffer;
+        KeAcquireSpinLock(&ctl->TraceLock, &oldIrql);
+        total = ctl->TraceSeq;
+        count = (total < LANDISC_TRACE_CAP) ? total : LANDISC_TRACE_CAP;
+        start = (total < LANDISC_TRACE_CAP) ? 0u : (total - LANDISC_TRACE_CAP);
+        out->Total = total;
+        out->Count = count;
+        for (i = 0; i < count; i++) {
+            out->Entries[i] = ctl->Trace[(start + i) % LANDISC_TRACE_CAP];
+        }
+        KeReleaseSpinLock(&ctl->TraceLock, oldIrql);
+        Irp->IoStatus.Information = sizeof(LANDISC_TRACE_OUT);
         return STATUS_SUCCESS;
     }
 
@@ -685,6 +793,8 @@ static NTSTATUS NTAPI LanDiscRead(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
         }
     }
 
+    LanDiscTraceRecord(IRP_MJ_READ, irpSp->MinorFunction, 0, (UCHAR)unit->UnitIndex,
+                       0, totalLen, (ULONG)byteOffset, status);
     Irp->IoStatus.Status = status;
     Irp->IoStatus.Information = NT_SUCCESS(status) ? done : 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
@@ -725,6 +835,7 @@ static NTSTATUS LanDiscCdRomIoctl(PLD_UNIT_EXT unit, PIRP Irp, PIO_STACK_LOCATIO
 
     switch (code) {
     case IOCTL_CDROM_CHECK_VERIFY:
+    case IOCTL_DISK_CHECK_VERIFY:
     case IOCTL_STORAGE_CHECK_VERIFY:
     case IOCTL_STORAGE_CHECK_VERIFY2: {
         ld_cdb_test_unit_ready(cdb, &cdbLen);
@@ -755,6 +866,30 @@ static NTSTATUS LanDiscCdRomIoctl(PLD_UNIT_EXT unit, PIRP Irp, PIO_STACK_LOCATIO
         geom->TracksPerCylinder = 64;
         geom->Cylinders.QuadPart = (LONGLONG)((blocks + (32u * 64u - 1u)) / (32u * 64u));
         Irp->IoStatus.Information = sizeof(DISK_GEOMETRY);
+        return STATUS_SUCCESS;
+    }
+
+    case IOCTL_CDROM_GET_DRIVE_GEOMETRY_EX:
+    case IOCTL_DISK_GET_DRIVE_GEOMETRY_EX: {
+        ULONG blocks = 0, secSize = LANDISC_SECTOR_SIZE;
+        PDISK_GEOMETRY_EX geomEx;
+        ULONG minSize = (ULONG)(FIELD_OFFSET(DISK_GEOMETRY_EX, Data));
+        if (outLen < minSize) {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        status = LanDiscCdRomQueryCapacity(unit, &blocks, &secSize);
+        if (!NT_SUCCESS(status)) {
+            return status;
+        }
+        geomEx = (PDISK_GEOMETRY_EX)sysBuf;
+        RtlZeroMemory(geomEx, (outLen < sizeof(DISK_GEOMETRY_EX)) ? outLen : sizeof(DISK_GEOMETRY_EX));
+        geomEx->Geometry.MediaType         = RemovableMedia;
+        geomEx->Geometry.BytesPerSector    = secSize;
+        geomEx->Geometry.SectorsPerTrack   = 32;
+        geomEx->Geometry.TracksPerCylinder = 64;
+        geomEx->Geometry.Cylinders.QuadPart = (LONGLONG)((blocks + (32u * 64u - 1u)) / (32u * 64u));
+        geomEx->DiskSize.QuadPart          = (LONGLONG)blocks * (LONGLONG)secSize;
+        Irp->IoStatus.Information = (outLen < sizeof(DISK_GEOMETRY_EX)) ? minSize : sizeof(DISK_GEOMETRY_EX);
         return STATUS_SUCCESS;
     }
 
@@ -861,12 +996,15 @@ static NTSTATUS LanDiscCdRomIoctl(PLD_UNIT_EXT unit, PIRP Irp, PIO_STACK_LOCATIO
         return status;
     }
 
+    case IOCTL_CDROM_EJECT_MEDIA:
     case IOCTL_DISK_EJECT_MEDIA:
     case IOCTL_STORAGE_EJECT_MEDIA: {
         ld_cdb_start_stop(cdb, &cdbLen, 1, 0);
         return LanDiscExecScsi(unit, cdb, cdbLen, LANDISC_DIR_NONE, NULL, 0, NULL);
     }
 
+    case IOCTL_CDROM_MEDIA_REMOVAL:
+    case IOCTL_DISK_MEDIA_REMOVAL:
     case IOCTL_STORAGE_MEDIA_REMOVAL: {
         PPREVENT_MEDIA_REMOVAL pmr;
         if (inLen < sizeof(PREVENT_MEDIA_REMOVAL)) {
@@ -875,6 +1013,37 @@ static NTSTATUS LanDiscCdRomIoctl(PLD_UNIT_EXT unit, PIRP Irp, PIO_STACK_LOCATIO
         pmr = (PPREVENT_MEDIA_REMOVAL)sysBuf;
         ld_cdb_prevent_allow(cdb, &cdbLen, pmr->PreventMediaRemoval ? 1 : 0);
         return LanDiscExecScsi(unit, cdb, cdbLen, LANDISC_DIR_NONE, NULL, 0, NULL);
+    }
+
+    case IOCTL_SCSI_GET_CAPABILITIES: {
+        PIO_SCSI_CAPABILITIES caps;
+        if (outLen < sizeof(IO_SCSI_CAPABILITIES)) {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        caps = (PIO_SCSI_CAPABILITIES)sysBuf;
+        RtlZeroMemory(caps, sizeof(IO_SCSI_CAPABILITIES));
+        caps->Length                = sizeof(IO_SCSI_CAPABILITIES);
+        caps->MaximumTransferLength = LANDISC_MAX_DATA;
+        caps->MaximumPhysicalPages  = (LANDISC_MAX_DATA / PAGE_SIZE) + 1;
+        caps->AlignmentMask         = 0;
+        caps->TaggedQueuing         = FALSE;
+        caps->AdapterScansDown      = FALSE;
+        caps->AdapterUsesPio        = FALSE;
+        Irp->IoStatus.Information   = sizeof(IO_SCSI_CAPABILITIES);
+        return STATUS_SUCCESS;
+    }
+
+    case IOCTL_STORAGE_GET_DEVICE_NUMBER: {
+        PSTORAGE_DEVICE_NUMBER devNum;
+        if (outLen < sizeof(STORAGE_DEVICE_NUMBER)) {
+            return STATUS_BUFFER_TOO_SMALL;
+        }
+        devNum = (PSTORAGE_DEVICE_NUMBER)sysBuf;
+        devNum->DeviceType      = FILE_DEVICE_CD_ROM;
+        devNum->DeviceNumber    = unit->UnitIndex;
+        devNum->PartitionNumber = 0xFFFFFFFFu;
+        Irp->IoStatus.Information = sizeof(STORAGE_DEVICE_NUMBER);
+        return STATUS_SUCCESS;
     }
 
     case IOCTL_SCSI_GET_ADDRESS: {
@@ -1128,11 +1297,34 @@ static NTSTATUS LanDiscCdRomIoctl(PLD_UNIT_EXT unit, PIRP Irp, PIO_STACK_LOCATIO
 /* ---- Dispatch & Driver Lifecycle ---- */
 
 static NTSTATUS NTAPI LanDiscCreateClose(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
-    UNREFERENCED_PARAMETER(DeviceObject);
+    LD_DEV_TYPE *devType = (LD_DEV_TYPE *)DeviceObject->DeviceExtension;
+    if (*devType == LD_DEV_CDROM) {
+        PIO_STACK_LOCATION irpSp = IoGetCurrentIrpStackLocation(Irp);
+        PLD_UNIT_EXT unit = (PLD_UNIT_EXT)DeviceObject->DeviceExtension;
+        LanDiscTraceRecord(irpSp->MajorFunction, irpSp->MinorFunction, 0, (UCHAR)unit->UnitIndex,
+                           0, 0, 0, STATUS_SUCCESS);
+    }
     Irp->IoStatus.Status = STATUS_SUCCESS;
     Irp->IoStatus.Information = 0;
     IoCompleteRequest(Irp, IO_NO_INCREMENT);
     return STATUS_SUCCESS;
+}
+
+static NTSTATUS NTAPI LanDiscUnhandledMajor(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
+    LD_DEV_TYPE *devType = (LD_DEV_TYPE *)DeviceObject->DeviceExtension;
+    PIO_STACK_LOCATION irpSp = IoGetCurrentIrpStackLocation(Irp);
+    if (*devType == LD_DEV_CDROM) {
+        PLD_UNIT_EXT unit = (PLD_UNIT_EXT)DeviceObject->DeviceExtension;
+        LanDiscTraceRecord(irpSp->MajorFunction, irpSp->MinorFunction, 0, (UCHAR)unit->UnitIndex,
+                           irpSp->Parameters.DeviceIoControl.IoControlCode,
+                           irpSp->Parameters.DeviceIoControl.InputBufferLength,
+                           irpSp->Parameters.DeviceIoControl.OutputBufferLength,
+                           STATUS_INVALID_DEVICE_REQUEST);
+    }
+    Irp->IoStatus.Status = STATUS_INVALID_DEVICE_REQUEST;
+    Irp->IoStatus.Information = 0;
+    IoCompleteRequest(Irp, IO_NO_INCREMENT);
+    return STATUS_INVALID_DEVICE_REQUEST;
 }
 
 static NTSTATUS NTAPI LanDiscDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
@@ -1144,7 +1336,13 @@ static NTSTATUS NTAPI LanDiscDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp
     if (*devType == LD_DEV_CONTROL) {
         status = LanDiscControlIoctl((PLD_CTL_EXT)DeviceObject->DeviceExtension, Irp, irpSp);
     } else if (*devType == LD_DEV_CDROM) {
-        status = LanDiscCdRomIoctl((PLD_UNIT_EXT)DeviceObject->DeviceExtension, Irp, irpSp);
+        PLD_UNIT_EXT unit = (PLD_UNIT_EXT)DeviceObject->DeviceExtension;
+        status = LanDiscCdRomIoctl(unit, Irp, irpSp);
+        LanDiscTraceRecord(irpSp->MajorFunction, irpSp->MinorFunction, 0, (UCHAR)unit->UnitIndex,
+                           irpSp->Parameters.DeviceIoControl.IoControlCode,
+                           irpSp->Parameters.DeviceIoControl.InputBufferLength,
+                           irpSp->Parameters.DeviceIoControl.OutputBufferLength,
+                           status);
     } else {
         status = STATUS_INVALID_DEVICE_REQUEST;
     }
@@ -1208,11 +1406,18 @@ NTSTATUS NTAPI DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING Registry
     ctl->DevType      = LD_DEV_CONTROL;
     ctl->DriverObject = DriverObject;
     KeInitializeMutex(&ctl->UnitsMutex, 0);
+    KeInitializeSpinLock(&ctl->TraceLock);
 
     ctlDev->Flags |= DO_BUFFERED_IO;
     ctlDev->Flags &= ~DO_DEVICE_INITIALIZING;
     g_ControlDevice = ctlDev;
 
+    {
+        ULONG mj;
+        for (mj = 0; mj <= IRP_MJ_MAXIMUM_FUNCTION; mj++) {
+            DriverObject->MajorFunction[mj] = LanDiscUnhandledMajor;
+        }
+    }
     DriverObject->DriverUnload                         = LanDiscUnload;
     DriverObject->MajorFunction[IRP_MJ_CREATE]         = LanDiscCreateClose;
     DriverObject->MajorFunction[IRP_MJ_CLOSE]          = LanDiscCreateClose;

@@ -243,6 +243,14 @@ static void handle_attach(const char *addr, const char *slot, const char *drive_
         return;
     }
 
+    /* Consume any initial Unit Attention (06/28/00) so the first CDFS mount succeeds cleanly */
+    {
+        uint8_t tur_cdb[6];
+        LD_ISCSI_SCSI_RESULT tur_res;
+        memset(tur_cdb, 0, sizeof(tur_cdb));
+        ld_iscsi_scsi_cmd(&test_sess, tur_cdb, 6, LANDISC_DIR_NONE, NULL, 0, NULL, 0, &tur_res);
+    }
+
     ctl = open_ctl_device();
     if (ctl == INVALID_HANDLE_VALUE) {
         ld_iscsi_close(&test_sess);
@@ -306,8 +314,12 @@ static void handle_detach(const char *spec, char *reply, size_t reply_sz) {
     LeaveCriticalSection(&g_lock);
 
     sel.UnitIndex = (uint32_t)idx;
-    if (ctl != INVALID_HANDLE_VALUE) {
-        DeviceIoControl(ctl, IOCTL_LANDISC_DETACH_UNIT, &sel, sizeof(sel), NULL, 0, &bytes, NULL);
+    {
+        HANDLE det_ctl = open_ctl_device();
+        if (det_ctl != INVALID_HANDLE_VALUE) {
+            DeviceIoControl(det_ctl, IOCTL_LANDISC_DETACH_UNIT, &sel, sizeof(sel), NULL, 0, &bytes, NULL);
+            CloseHandle(det_ctl);
+        }
     }
     if (th != NULL) {
         WaitForSingleObject(th, 5000);
@@ -339,15 +351,24 @@ static void handle_refresh(const char *spec, char *reply, size_t reply_sz) {
         snprintf(reply, reply_sz, "ERR no attached unit matching '%s'\n", spec ? spec : "");
         return;
     }
-    ctl = g_units[idx].ctl_handle;
     LeaveCriticalSection(&g_lock);
+
+    ctl = open_ctl_device();
+    if (ctl == INVALID_HANDLE_VALUE) {
+        snprintf(reply, reply_sz, "ERR cannot open %s (err=%lu)\n",
+                 LANDISC_CTL_WIN32_PATH, (unsigned long)GetLastError());
+        return;
+    }
 
     sel.UnitIndex = (uint32_t)idx;
     if (!DeviceIoControl(ctl, IOCTL_LANDISC_NOTIFY_MEDIA_CHANGE, &sel, sizeof(sel),
                          NULL, 0, &bytes, NULL)) {
-        snprintf(reply, reply_sz, "ERR refresh failed (err=%lu)\n", (unsigned long)GetLastError());
+        DWORD err = GetLastError();
+        CloseHandle(ctl);
+        snprintf(reply, reply_sz, "ERR refresh failed (err=%lu)\n", (unsigned long)err);
         return;
     }
+    CloseHandle(ctl);
     snprintf(reply, reply_sz, "OK refreshed unit=%d\n", idx);
 }
 

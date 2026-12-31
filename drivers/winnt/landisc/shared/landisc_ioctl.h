@@ -68,6 +68,9 @@ typedef uint64_t  ld_u64;
 
 #define IOCTL_LANDISC_QUERY_UNITS     CTL_CODE(FILE_DEVICE_LANDISC, 0x805, METHOD_BUFFERED, FILE_READ_ACCESS)
 
+#define IOCTL_LANDISC_READ_TRACE      CTL_CODE(FILE_DEVICE_LANDISC, 0x806, METHOD_BUFFERED, FILE_READ_ACCESS)
+#define LANDISC_TRACE_CAP             64
+
 #pragma pack(push, 1)
 
 /* Input/Output for IOCTL_LANDISC_ATTACH_UNIT */
@@ -127,6 +130,24 @@ typedef struct _LANDISC_SCSI_RESPONSE {
     ld_u8  Reserved[2];
     ld_u8  SenseData[LANDISC_MAX_SENSE];
 } LANDISC_SCSI_RESPONSE;
+
+typedef struct _LANDISC_TRACE_ENTRY {
+    ld_u32 Seq;
+    ld_u8  Major;
+    ld_u8  Minor;
+    ld_u8  Flags;    /* 0=IRP, 1=SCSI */
+    ld_u8  Extra;    /* UnitIndex or CDB[0] */
+    ld_u32 Code;     /* IoControlCode or (scsiStatus<<24)|(key<<16)|(asc<<8)|ascq */
+    ld_u32 Arg1;     /* InLen / ReadLen */
+    ld_u32 Arg2;     /* OutLen / OffsetLow */
+    ld_u32 Status;   /* NTSTATUS */
+} LANDISC_TRACE_ENTRY;
+
+typedef struct _LANDISC_TRACE_OUT {
+    ld_u32 Total;
+    ld_u32 Count;
+    LANDISC_TRACE_ENTRY Entries[LANDISC_TRACE_CAP];
+} LANDISC_TRACE_OUT;
 
 #pragma pack(pop)
 

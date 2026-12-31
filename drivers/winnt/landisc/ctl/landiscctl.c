@@ -36,7 +36,8 @@ static void print_usage(void) {
            "  landiscctl status\n"
            "  landiscctl slots <server[:port]>\n"
            "  landiscctl install\n"
-           "  landiscctl uninstall\n");
+           "  landiscctl uninstall\n"
+           "  landiscctl trace\n");
 }
 
 static int send_pipe_cmd(const char *cmd) {
@@ -204,6 +205,38 @@ static int cmd_uninstall(void) {
     return 0;
 }
 
+static int cmd_trace(void) {
+    HANDLE h = CreateFileA(LANDISC_CTL_WIN32_PATH, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                           NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    LANDISC_TRACE_OUT out;
+    DWORD bytes = 0, i;
+    if (h == INVALID_HANDLE_VALUE) {
+        fprintf(stderr, "Error: cannot open %s (err=%lu)\n", LANDISC_CTL_WIN32_PATH, (unsigned long)GetLastError());
+        return 1;
+    }
+    memset(&out, 0, sizeof(out));
+    if (!DeviceIoControl(h, IOCTL_LANDISC_READ_TRACE, NULL, 0, &out, sizeof(out), &bytes, NULL)) {
+        fprintf(stderr, "Error: READ_TRACE failed (err=%lu)\n", (unsigned long)GetLastError());
+        CloseHandle(h);
+        return 1;
+    }
+    CloseHandle(h);
+    printf("Trace total=%u count=%u\n", (unsigned)out.Total, (unsigned)out.Count);
+    for (i = 0; i < out.Count; i++) {
+        LANDISC_TRACE_ENTRY *e = &out.Entries[i];
+        if (e->Flags == 1) {
+            printf("#%03u SCSI op=%02X st/sk/asc=%08X exp=%u act=%u nt=%08X\n",
+                   (unsigned)e->Seq, (unsigned)e->Extra, (unsigned)e->Code,
+                   (unsigned)e->Arg1, (unsigned)e->Arg2, (unsigned)e->Status);
+        } else {
+            printf("#%03u IRP  mj=%02X mn=%02X u=%u code=%08X a1=%u a2=%u nt=%08X\n",
+                   (unsigned)e->Seq, (unsigned)e->Major, (unsigned)e->Minor, (unsigned)e->Extra,
+                   (unsigned)e->Code, (unsigned)e->Arg1, (unsigned)e->Arg2, (unsigned)e->Status);
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     char cmd[512];
 
@@ -252,6 +285,9 @@ int main(int argc, char **argv) {
     }
     if (_stricmp(argv[1], "uninstall") == 0) {
         return cmd_uninstall();
+    }
+    if (_stricmp(argv[1], "trace") == 0) {
+        return cmd_trace();
     }
 
     print_usage();

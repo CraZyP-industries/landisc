@@ -97,6 +97,14 @@ type ISCSI struct {
 	// errors are not reproduced. A sidecar file "<image>.landisc" with
 	// "reproduce_read_errors: false" does the same for one image.
 	ReadErrorsOff []string `yaml:"read_errors_off"`
+	// Vendor, Product, Revision customize INQUIRY strings (up to 8, 16, 4 ASCII chars).
+	Vendor   string `yaml:"vendor"`
+	Product  string `yaml:"product"`
+	Revision string `yaml:"revision"`
+	// Profile forces an MMC profile ("auto", "cd", "dvd", "bd", "hddvd").
+	Profile string `yaml:"profile"`
+	// ProfileOverrides maps library paths or file names to an MMC profile.
+	ProfileOverrides map[string]string `yaml:"profile_overrides"`
 }
 
 // NetDrive configures the optional mTCP NetDrive UDP server for DOS and Windows 3.1.
@@ -242,6 +250,10 @@ func applyEnv(c *Config) error {
 		return err
 	}
 	envStr("LANDISC_NETDRIVE_LISTEN", &c.NetDrive.Listen)
+	envStr("LANDISC_ISCSI_VENDOR", &c.ISCSI.Vendor)
+	envStr("LANDISC_ISCSI_PRODUCT", &c.ISCSI.Product)
+	envStr("LANDISC_ISCSI_REVISION", &c.ISCSI.Revision)
+	envStr("LANDISC_ISCSI_PROFILE", &c.ISCSI.Profile)
 	applyBootEnv(c)
 	return nil
 }

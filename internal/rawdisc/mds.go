@@ -64,6 +64,7 @@ func (d *Disc) openMDS(path string) error {
 	dvd := le16(b[0x12:]) >= 0x10
 	sessions := le16(b[0x14:])
 	sessOff := int(le32(b[0x50:]))
+	d.dpm = parseMDSDPM(b, int(le32(b[0x54:])))
 	mdf := sibling(path, ".mdf")
 	var blocks []mdsTrack
 	leadOut := int64(-1)
@@ -301,4 +302,36 @@ func (s segment) hasSub() bool {
 		return true
 	}
 	return false
+}
+
+// parseMDSDPM parses the Alcohol 120% Data Position Measurement table referenced
+// by MDS header offset 0x54. Returns nil if absent or truncated.
+func parseMDSDPM(b []byte, dpmOff int) *DPM {
+	if dpmOff <= 0 || dpmOff+8 > len(b) {
+		return nil
+	}
+	numBlocks := int(le32(b[dpmOff:]))
+	if numBlocks <= 0 || dpmOff+4+numBlocks*4 > len(b) {
+		return nil
+	}
+	// Use the first valid DPM block.
+	for i := 0; i < numBlocks; i++ {
+		rel := int(le32(b[dpmOff+4+i*4:]))
+		off := dpmOff + rel
+		if rel <= 0 || off+12 > len(b) {
+			continue
+		}
+		start := le32(b[off:])
+		res := le32(b[off+4:])
+		count := int(le32(b[off+8:]))
+		if res == 0 || count <= 0 || count > 1_000_000 || off+12+count*4 > len(b) {
+			continue
+		}
+		entries := make([]uint32, count)
+		for j := 0; j < count; j++ {
+			entries[j] = le32(b[off+12+j*4:])
+		}
+		return &DPM{Start: start, Resolution: res, Entries: entries}
+	}
+	return nil
 }

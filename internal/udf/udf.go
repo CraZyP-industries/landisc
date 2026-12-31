@@ -81,12 +81,53 @@ func Open(r io.ReaderAt) (*Volume, error) {
 // Label returns the logical volume identifier.
 func (v *Volume) Label() string { return v.label }
 
-// Format returns "udf" with the revision when known, e.g. "udf-2.01".
+// Revision returns the UDF revision in BCD, e.g. 0x0102 for UDF 1.02,
+// 0x0250 for UDF 2.50, 0x0260 for UDF 2.60, or 0 when omitted.
+func (v *Volume) Revision() uint16 {
+	return v.u.Revision()
+}
+
+// Format returns "udf" with the revision when known, e.g. "udf-2.01" or "udf-2.50".
 func (v *Volume) Format() string {
 	if rev := v.u.Revision(); rev != 0 {
 		return fmt.Sprintf("udf-%x.%02x", rev>>8, rev&0xff)
 	}
 	return "udf"
+}
+
+// MediaHint inspects root directory names and the UDF revision to suggest the
+// optical disc family ("bd", "hddvd", "dvd", or "").
+func (v *Volume) MediaHint() string {
+	children, err := v.u.ReadDir(nil)
+	if err == nil {
+		var hasBDMV, hasHVDVD, hasVideoTS bool
+		for i := range children {
+			if !children[i].IsDir() {
+				continue
+			}
+			switch strings.ToUpper(safe(children[i].Name())) {
+			case "HVDVD_TS", "ADV_OBJ":
+				hasHVDVD = true
+			case "BDMV", "CERTIFICATE":
+				hasBDMV = true
+			case "VIDEO_TS", "AUDIO_TS":
+				hasVideoTS = true
+			}
+		}
+		if hasHVDVD {
+			return "hddvd"
+		}
+		if hasBDMV {
+			return "bd"
+		}
+		if hasVideoTS {
+			return "dvd"
+		}
+	}
+	if v.u.Revision() >= 0x0250 {
+		return "bd"
+	}
+	return ""
 }
 
 func safe(name string) string {

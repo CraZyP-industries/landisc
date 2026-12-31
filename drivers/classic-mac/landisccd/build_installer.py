@@ -95,7 +95,7 @@ def main():
     env_path = str(bindir) + os.pathsep + os.environ.get("PATH", "")
     os.environ["PATH"] = env_path
     cc = "m68k-apple-macos-gcc"
-    flags = ["-mcpu=68020", "-O2", "-Wall"]
+    flags = ["-mcpu=68020", "-msoft-float", "-O2", "-Wall"]
     objs = []
     for f in ("drvr_header.s", "drvr_main.c", "cd_core.c", "nd_proto.c", "udp_ot.c", "udp_mactcp.c"):
         obj = out / (Path(f).stem + ".o")
@@ -106,7 +106,7 @@ def main():
     if not ld.exists():
         found = subprocess.check_output([cc, "-print-prog-name=ld.real"], text=True).strip()
         ld = Path(found)
-    gcclib = subprocess.check_output([cc, "-mcpu=68020", "-print-file-name=libgcc.a"], text=True).strip()
+    gcclib = subprocess.check_output([cc, "-mcpu=68020", "-msoft-float", "-print-file-name=libgcc.a"], text=True).strip()
     elf = out / "driver.elf"
     run(ld, "--emit-relocs", "-e", "_drvr_start", "-Ttext=0", "-L" + str(Path(gcclib).parent),
         "-o", elf, *objs, "--start-group", "-lc", "-lgcc", "-lInterface", "--end-group")

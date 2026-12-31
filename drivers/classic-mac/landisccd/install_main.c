@@ -44,12 +44,16 @@ typedef struct {
 
 static char gLog[2048];
 
+static void write_log(void);
+
 static void logline(const char *s) {
     size_t n = strlen(gLog);
     if (n + strlen(s) + 2 < sizeof(gLog)) {
         strcpy(gLog + n, s);
         strcat(gLog, "\r");
     }
+    /* Rewrite and close the log before the next step so a crash leaves the last completed step. */
+    write_log();
 }
 
 static uint32_t rd32(const uint8_t *p) {
@@ -98,12 +102,14 @@ static OSErr install_driver(void) {
     OSErr err;
     char msg[120];
 
+    logline("before OpenDriver check");
     err = OpenDriver((ConstStringPtr)kName, &ref);
     if (err == noErr) {
         logline("driver already installed");
         return noErr;
     }
 
+    logline("before GetResource DRVR");
     drvr = GetResource('DRVR', 128);
     reloc = GetResource('LCRL', 128);
     if (!drvr || !reloc) {
@@ -111,6 +117,7 @@ static OSErr install_driver(void) {
         return resNotFound;
     }
     size = GetHandleSize(drvr);
+    logline("before NewPtrSys");
     gDriver = NewPtrSys(size);
     if (!gDriver) return memFullErr;
     HLock(drvr);
@@ -145,15 +152,35 @@ static OSErr install_driver(void) {
         logline("no free unit table entry");
         return -1;
     }
+    logline("before DrvrInstall");
     err = drvr_install(gDriver, (short)(-(unit + 1)));
     snprintf(msg, sizeof(msg), "DrvrInstall unit %d -> %d", (int)unit, (int)err);
     logline(msg);
     if (err != noErr) return err;
 
+    logline("before OpenDriver .LanDiscCD");
     ref = 0;
     err = OpenDriver((ConstStringPtr)kName, &ref);
     snprintf(msg, sizeof(msg), "OpenDriver .LanDiscCD -> %d, refnum %d", (int)err, (int)ref);
     logline(msg);
+    if (err != noErr) {
+        DCtlHandle *table = (DCtlHandle *)LMGetUTableBase();
+        DCtlPtr dce = table[unit] ? *table[unit] : NULL;
+        if (dce && dce->dCtlDriver == NULL && gDriver) {
+            uint16_t flags = (uint16_t)(((uint16_t)(uint8_t)gDriver[0] << 8) | (uint8_t)gDriver[1]);
+            dce->dCtlDriver = (umacdriverptr)gDriver;
+            /* Bit 6 set means dCtlDriver is a handle. Keep it clear for a pointer. */
+            dce->dCtlFlags = (short)(flags & ~0x0040);
+            dce->dCtlRefNum = (short)(-(unit + 1));
+            snprintf(msg, sizeof(msg), "patched dce unit %d flags %04X driver %08lX",
+                     (int)unit, (unsigned)(uint16_t)dce->dCtlFlags, (unsigned long)dce->dCtlDriver);
+            logline(msg);
+            ref = 0;
+            err = OpenDriver((ConstStringPtr)kName, &ref);
+            snprintf(msg, sizeof(msg), "OpenDriver after patch -> %d, refnum %d", (int)err, (int)ref);
+            logline(msg);
+        }
+    }
     return err;
 }
 
@@ -203,6 +230,7 @@ static OSErr configure_driver(void) {
         LanDiscCDConfig *cp = &cfg;
         memcpy(&pb.csParam[0], &cp, sizeof(cp));
     }
+    logline("before SetConfig");
     err = PBControlSync((ParmBlkPtr)&pb);
     snprintf(msg, sizeof(msg), "SetConfig -> %d", (int)err);
     logline(msg);
@@ -249,6 +277,7 @@ int main(void) {
     InitWindows();
     InitCursor();
 
+    logline("installer started");
     err = install_driver();
     if (err == noErr) {
         (void)configure_driver();

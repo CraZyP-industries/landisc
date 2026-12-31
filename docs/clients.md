@@ -90,7 +90,15 @@ SMB2/3 guest access may need the insecure guest policy. For a real CD-ROM drive,
 
 ## Classic Mac OS
 
-Start the optional Netatalk sidecar (`docker compose --profile afp up -d`) and mount the `landisc mac` volume over AFP on TCP 548. Mac views include AppleDouble `._*` sidecars with resource forks and Finder Type/Creator codes. `.dmg` images are supported, including compressed UDZO and UDBZ files.
+### `.LanDiscCD` CD-ROM driver (System 7.0 – Mac OS 9.2.2)
+
+For a real CD-ROM drive (the way Toast mounts a disc, rather than as a Disk Copy disk volume), use the clean-room MIT driver in [drivers/classic-mac/landisccd](../drivers/classic-mac/landisccd). It presents a read-only optical device (`DriverGestalt` `'devt'` = `'cdrm'`, Apple CD-ROM `csReadTOC` / `csReadQ` / `csAudioStatus`, CD-ROM `ICN#`, and removable optical `kDriveInfo`) to the File Manager, Foreign File Access, ISO 9660 File Access, Joliet Volume Access, and UDF Volume Access, and reads a LanDisc slot over the NetDrive UDP server (port 2002, `netdrive.enabled: true`) using Open Transport UDP (7.5.3–9.2.2) or MacTCP `.IPP` UDP (7.0–7.5.1). Periodic `accRun` polling via `opMediaStatus` (op 9) detects server-side swaps and ejects and posts `diskEvt` on media change.
+
+Status: protocol codec, `DriverGestalt` / `csReadTOC` / `DrvSts` logic, and live UDP reads/hot-swaps against LanDisc's NetDrive server are verified in C unit tests and Go integration tests; the 68k Classic Mac OS application/driver sources compile cleanly with Retro68 (`m68k-apple-macos-gcc` 9.1.0) into `LanDiscCD.bin` and `LanDiscCD.dsk`. Live Classic Mac OS guest verification (packaging the standalone `DRVR` resource and booting Mac OS 9.2.2 in QEMU PPC against UDP 2002) is not yet run.
+
+### AFP file share (Netatalk sidecar)
+
+For file-share access without a CD-ROM driver, start the optional Netatalk sidecar (`docker compose --profile afp up -d`) and mount the `landisc mac` volume over AFP on TCP 548. Mac views include AppleDouble `._*` sidecars with resource forks and Finder Type/Creator codes. `.dmg` images are supported, including compressed UDZO and UDBZ files.
 
 ## Modern macOS
 

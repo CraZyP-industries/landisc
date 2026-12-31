@@ -156,17 +156,17 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 }
 
 type conn struct {
-	s         *Server
-	c         net.Conn
-	r         *bufio.Reader
-	id        string
-	discovery bool
-	target    string
-	slot      string
-	pendingUA bool
-	statSN    uint32
-	expCmdSN  uint32
-	cmdSNInit bool
+	s           *Server
+	c           net.Conn
+	r           *bufio.Reader
+	id          string
+	discovery   bool
+	target      string
+	slot        string
+	pendingUA   bool
+	statSN      uint32
+	expCmdSN    uint32
+	cmdSNInit   bool
 	maxRecv     int
 	position    discPosition
 	readSpeedKB uint16
@@ -809,6 +809,9 @@ func (cn *conn) scsi(h, data []byte) error {
 	case 0x4b: // PAUSE/RESUME
 		return cn.handlePauseResume(itt, h, cdb, lunChanged)
 
+	case 0xba: // SCAN
+		return cn.handleScan(itt, h, cdb, lunChanged)
+
 	case 0x4e: // STOP PLAY/SCAN
 		if ok, err := cn.audioReady(itt, h, lunChanged); !ok {
 			return err
@@ -1196,7 +1199,7 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 	}
 	page01 := recovery[:]
 	page0d := []byte{0x0d, 0x06, 0x00, 0x05, 0x00, 0x3c, 0x00, 0x4b} // CD Device Parameters: 60 s/m, 75 f/s
-	page0e := []byte{0x0e, 0x0e, 0x04, 0x00, 0x00, 0x00, 0x00, 0x4b, 0x01, 0xff, 0x02, 0xff, 0x00, 0x00, 0x00, 0x00}
+	page0e := cn.audioControlPage()
 	curSpeed := uint16(0x1b90) // default 40x (~7056 KB/s)
 	if cn.readSpeedKB > 0 {
 		curSpeed = cn.readSpeedKB

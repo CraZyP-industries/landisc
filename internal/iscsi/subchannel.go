@@ -66,9 +66,10 @@ func (cn *conn) handleReadSubChannel(itt uint32, h, cdb []byte) error {
 	allocLen := int(binary.BigEndian.Uint16(cdb[7:9]))
 	_, d := cn.rawDisc()
 	blocks := int64(cn.mediumBlocks())
+	astatus, apos, aplaying := cn.audioStatus()
 	hdr := func(n int) []byte {
 		out := make([]byte, 4)
-		out[1] = 0x15 // audio status: no audio status to report
+		out[1] = astatus // audio status (0x15: no audio status to report)
 		binary.BigEndian.PutUint16(out[2:4], uint16(n))
 		return out
 	}
@@ -84,6 +85,13 @@ func (cn *conn) handleReadSubChannel(itt uint32, h, cdb []byte) error {
 			return cn.dataIn(itt, h, clampAlloc(hdr(0), allocLen), statusGood)
 		}
 		lba := cn.currentPosition()
+		if aplaying {
+			// While emulated CD audio plays, report the play position.
+			lba = apos
+			if lba >= blocks && blocks > 0 {
+				lba = blocks - 1
+			}
+		}
 		q := getQ(lba)
 		if adr := q[0] & 0x0f; adr == 2 || adr == 3 {
 			q = extrapolatePosition(d, lba, blocks, q)

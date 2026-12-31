@@ -313,6 +313,8 @@ func (im *Image) ExtractPC(dst string, opt Options) (files int, written int64, e
 	switch {
 	case im.audio:
 		return 0, 0, nil
+	case im.udf != nil && (im.iso == nil || im.udf.Revision() >= 0x0250):
+		return im.extractUDF(dst)
 	case im.iso != nil:
 		return im.iso.Extract(dst, iso9660.ExtractOptions{Pref: iso9660.NamePreference(opt.PCNames), Symlinks: opt.Symlinks})
 	case im.udf != nil:
@@ -495,4 +497,33 @@ func (r *rawCooked) ReadAt(p []byte, off int64) (int, error) {
 		done += n
 	}
 	return done, nil
+}
+
+// MediaHint inspects the opened filesystem(s) to suggest an optical disc family
+// ("bd", "hddvd", "dvd", or "").
+func (im *Image) MediaHint() string {
+	if im.udf != nil {
+		if h := im.udf.MediaHint(); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+// MediaHintFromISO opens a cooked 2048-byte ISO file and returns a filesystem
+// media hint ("bd", "hddvd", "dvd", or "") without extracting anything.
+func MediaHintFromISO(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	if udf.Detect(f) {
+		if u, err := udf.Open(f); err == nil {
+			if h := u.MediaHint(); h != "" {
+				return h
+			}
+		}
+	}
+	return ""
 }

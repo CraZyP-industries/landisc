@@ -228,7 +228,7 @@ AppleDouble v2
 ### 4.6 Audio and mixed-mode discs
 
 - **File view:** audio tracks appear in the PC view as `AUDIO/TRACK02.WAV` (2352-byte sectors wrapped as 44.1 kHz 16-bit stereo WAV) when `views.audio_tracks: wav`. The default is `skip`.
-- **iSCSI view:** the built-in iSCSI target serves 2048-byte logical blocks from the data track. Full raw 2352-byte or subchannel delivery over iSCSI is **not** promised in v1. Mixed-mode discs work for their data content.
+- **iSCSI view:** raw images deliver raw 2352-byte sectors, the full track layout with audio tracks, and subchannel data (see [protected-discs.md](protected-discs.md)). CD audio playback is emulated as play status only; see [cd-audio.md](cd-audio.md).
 
 ### 4.7 Hot-swap safety
 

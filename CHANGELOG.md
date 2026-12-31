@@ -1,14 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-31
 
-- Documented the Tiberian Sun title-screen problem on Windows 11 and Windows 10: the main menu was hidden behind the title image, and the cnc-ddraw 7.1.0.0 display shim made it visible. With that shim, Windows 11 reached campaign and skirmish gameplay, and Windows 10 reached campaign gameplay, with the LanDisc disc still mounted.
+- Documented Tiberian Sun gameplay on Windows 10 and 11 (#46). The main menu was hidden behind the title image. To play, place the cnc-ddraw 7.1.0.0 display shim as `ddraw.dll` in the game folder, launch the game without administrator rights, and turn off Smart App Control on Windows 11. Campaign and skirmish gameplay were tested on Windows 11, and campaign gameplay on Windows 10, with the LanDisc disc still mounted. See `docs/safediscshim.md`.
 - iSCSI CD-ROM/DVD drives answer SCSI GET PERFORMANCE (0xAC). A Type 0 request returns one nominal performance descriptor with a fixed speed (48x CD, 16x DVD). Other types return CHECK CONDITION / INVALID FIELD IN CDB. This stops the repeated `unsupported scsi opcode 0xac` log messages from Windows.
 - Alcohol 120% MDS/MDF: images whose `.mdf` stores 2048, 2336 or 2324-byte sectors, including DVD images, can now be loaded and read as rebuilt raw sectors. Session numbers, INDEX 00 pregaps and stored pregap sectors are read from the descriptor.
 - CD audio over iSCSI: audio-only CDs (BIN/CUE, CloneCD, Alcohol 120%) can be loaded into a slot. PLAY AUDIO (10), PLAY AUDIO MSF, PLAY AUDIO (12) and PLAY AUDIO TRACK INDEX are emulated as play status with a position that advances in real time, with PAUSE/RESUME, STOP PLAY/SCAN and the audio status and play position in READ SUB-CHANNEL. No sound is sent over iSCSI. READ(10)/READ(12) of audio sectors return ILLEGAL MODE FOR THIS TRACK. See `docs/cd-audio.md`.
 - New `landisc-rip` tool copies a physical CD to BIN/CUE with raw 2352-byte sectors and a `.sub` file when the drive supports it, or an unencrypted data DVD to ISO. Unreadable data sectors are stored with a bad EDC so LanDisc reproduces the read error. CSS/AACS-encrypted discs are refused. Linux uses SG_IO, Windows uses SPTI, and macOS is not supported yet. See `docs/disc-rip.md`.
 - Documented the Windows 10 iSCSI CD-ROM test: built-in initiator, drives `F:` and `G:`, 436 of 436 files matching before and after a reboot. Documented the Windows 10 Tiberian Sun test with SafeDiscShim 0.9.0: unelevated launches reached the title screen with the disc present and after a reload, without the Windows 11 `drvmgt.dll` crash, and the game asked for the CD-ROM when no Tiberian Sun disc was visible.
 - Documented the Windows 11 iSCSI CD-ROM test: built-in initiator, `iscsi.advertise` behind NAT, drive `F:`, 436 of 436 files matching, and the drive returning after a reboot. Documented the Windows 11 Tiberian Sun test with SafeDiscShim 0.9.0: the first launch reached the title screen and then crashed in `drvmgt.dll`, ejecting the disc made the game ask for the CD-ROM, and reloading it led to the same crash at startup.
+- New experimental native Windows NT 4.0, 2000 and XP CD-ROM driver (`landisc.sys`), with its own iSCSI bridge service and control tool. No Microsoft iSCSI Initiator is needed. Not yet tested on those versions of Windows (#38). See `docs/windows-nt-driver.md`.
+- New experimental native Windows 95, 98 and ME CD-ROM driver (`LANDISC.VXD` / `LANDISC.PDR`), with an iSCSI bridge and control tool. Not yet tested on those versions of Windows (#39). See `docs/windows-9x-driver.md`.
+- New `LANCDX.COM`, an MSCDEX 2.25 replacement for MS-DOS and Windows 3.x that works with `LANDRV.SYS`. Self-tests passed in DOSBox-X with Windows 3.1; a full networked File Manager test has not been run (#40). See `docs/windows-3x-driver.md`.
+- New experimental Classic Mac OS CD-ROM driver, `.LanDiscCD`, for System 7.0 through Mac OS 9.2.2 (#41). Fixed the Mac OS 9.2.2 installer crash (system error type 10) by building the installer with soft-float, and fixed opening the driver (#48). The driver now loads, but the disc does not mount yet: MacTCP `UDPCreate` fails, and this build does not include Open Transport. Still experimental; AFP remains the recommended way to use LanDisc on Classic Mac OS. See `drivers/classic-mac/landisccd/README.md`.
+- New `LANDISC.386`, a VxD for Windows 3.1 and Windows for Workgroups 3.11 in 386 Enhanced Mode, which shares the `LANDRV.SYS` CD-ROM path between virtual machines (#47). Tested live on Windows 3.1 in 386 Enhanced Mode: File Manager showed the CD-ROM drive, hot-swapping worked, a DOS box accessed the disc, and copied files matched by SHA-256. Windows for Workgroups 3.11 has not been tested. See `docs/windows-3x-driver.md`.
+- Documented modern macOS clients: SMB, attaching downloaded disc images with `hdiutil`, AFP and iSCSI limitations (#36).
+- Documented the Windows 11 SafeDiscShim crash workaround: turning off Smart App Control prevented the `drvmgt.dll` crash. This reduces Windows security protection (#42).
+- Alcohol 120% MDS/MDF also supports 2328-byte Mode 2 Form 2 sectors (#35).
+- Fix: the control share now updates `STATUS.TXT` and the slot status before resetting `COMMAND.TXT`, and no longer misses a command written right after that reset (#44).
+- Known gap: NetDrive, used by the DOS, Windows 3.x and Classic Mac drivers, does not yet report sectors with a bad EDC as read errors.
+- README updated for v0.6.0, and default `compose.yml` uses the 0.6 images.
 
 ## v0.5.0
 

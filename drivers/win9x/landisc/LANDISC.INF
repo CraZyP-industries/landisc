@@ -1,0 +1,43 @@
+; LANDISC.INF - Clean-room Windows 95 / 98 / ME Installer for CraZyP LanDisc
+; Right-click -> Install, or select via Add New Hardware -> Have Disk.
+
+[Version]
+Signature="$CHICAGO$"
+Class=SCSIAdapter
+Provider=%CraZyP%
+DriverVer=12/31/2026,1.0.0.0
+
+[DestinationDirs]
+DefaultDestDir=11          ; WINDOWS\SYSTEM
+LanDisc.IOS=12             ; WINDOWS\SYSTEM\IOSUBSYS
+LanDisc.Tools=24,LanDisc   ; C:\LanDisc
+
+[DefaultInstall]
+CopyFiles=LanDisc.Vxd,LanDisc.IOS,LanDisc.Tools
+AddReg=LanDisc.AddReg
+
+[LanDisc.Vxd]
+LANDISC.VXD
+
+[LanDisc.IOS]
+LANDISC.PDR
+
+[LanDisc.Tools]
+landisc9x.exe
+landisc9xctl.exe
+
+[LanDisc.AddReg]
+HKLM,"Software\Microsoft\Windows\CurrentVersion\Run","LanDisc9x",0,"C:\LanDisc\landisc9x.exe"
+
+[SourceDisksNames]
+1=%DiskName%,,0
+
+[SourceDisksFiles]
+LANDISC.VXD=1
+LANDISC.PDR=1
+landisc9x.exe=1
+landisc9xctl.exe=1
+
+[Strings]
+CraZyP="CraZyP"
+DiskName="CraZyP LanDisc Windows 9x Driver Disk"

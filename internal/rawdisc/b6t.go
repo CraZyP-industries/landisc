@@ -119,10 +119,33 @@ func (d *Disc) openB6T(path string) error {
 	if discType == 0x08 || discType == 0x09 || discType == 0x0a {
 		infoLen = cdromInfoLen
 	}
-	for _, n := range []int{modePage2aLen, unk1Len, pmaLen, atipLen, cdtextLen, dvdBcaLen, dvdStructLen, infoLen} {
+	readSlice := func(n int) ([]byte, error) {
+		if n < 0 || n > len(b)-off {
+			return nil, fmt.Errorf("rawdisc: truncated b6t descriptor %s", filepath.Base(path))
+		}
+		var cp []byte
+		if n > 0 {
+			cp = append([]byte(nil), b[off:off+n]...)
+		}
+		off += n
+		return cp, nil
+	}
+	for _, n := range []int{modePage2aLen, unk1Len, pmaLen, atipLen} {
 		if err := skip(n); err != nil {
 			return err
 		}
+	}
+	if d.cdText, err = readSlice(cdtextLen); err != nil {
+		return err
+	}
+	if d.dvdBCA, err = readSlice(dvdBcaLen); err != nil {
+		return err
+	}
+	if d.dvdStruct, err = readSlice(dvdStructLen); err != nil {
+		return err
+	}
+	if err := skip(infoLen); err != nil {
+		return err
 	}
 
 	// Data blocks section.

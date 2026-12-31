@@ -935,7 +935,8 @@ func TestMMCGetConfigurationProfiles(t *testing.T) {
 		t.Fatalf("dvd profile %x", d[6:8])
 	}
 	f = featuresOf(d)
-	if be16(f[0x0000][4:6]) != 0x0010 {
+	// Profile list includes CD, DVD, BD, HD DVD with only DVD (0x0010) marked current.
+	if len(f[0x0000]) < 20 || be16(f[0x0000][8:10]) != 0x0010 || f[0x0000][10]&1 == 0 || f[0x0000][6]&1 != 0 {
 		t.Fatalf("dvd profile list %x", f[0x0000])
 	}
 	_, d = dvd.cmd([]byte{0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 8)
@@ -1097,7 +1098,7 @@ func TestMMCDiscInfoEventsAndMisc(t *testing.T) {
 		t.Fatalf("report luns status=%x data=%x", h[3], d)
 	}
 	// Unknown opcodes -> ILLEGAL REQUEST / INVALID COMMAND OPERATION CODE 05/20/00
-	for _, op := range []byte{0x08, 0x0a, 0x2a, 0xa4, 0xff} { // 0xbe READ CD is supported for raw and cooked images
+	for _, op := range []byte{0x08, 0x0a, 0x2a, 0xa3, 0xff} { // 0xbe READ CD is supported for raw and cooked images
 		h, d = m.cmd([]byte{op, 0, 0, 0, 0, 0, 0, 0, 0, 0}, 0)
 		if k, asc, ascq := checkSense(t, h, d); k != 0x05 || asc != 0x20 || ascq != 0x00 {
 			t.Fatalf("unknown opcode %x sense %x/%x/%x", op, k, asc, ascq)

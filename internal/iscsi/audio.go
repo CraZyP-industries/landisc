@@ -31,8 +31,13 @@ type audioState struct {
 	status byte
 	start  int64 // first sector of the play range
 	end    int64 // one past the last sector of the play range
-	pos    int64 // position when paused, stopped or completed
-	since  time.Time
+	pos      int64 // position when paused, stopped or completed
+	since    time.Time
+	port0    byte
+	volLeft  byte
+	port1    byte
+	volRight byte
+	volInit  bool
 }
 
 func (s *Server) now() time.Time {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Documented the Windows 10 iSCSI CD-ROM test: built-in initiator, drives `F:` and `G:`, 436 of 436 files matching before and after a reboot. Documented the Windows 10 Tiberian Sun test with SafeDiscShim 0.9.0: unelevated launches reached the title screen with the disc present and after a reload, without the Windows 11 `drvmgt.dll` crash, and the game asked for the CD-ROM when no Tiberian Sun disc was visible.
 - Documented the Windows 11 iSCSI CD-ROM test: built-in initiator, `iscsi.advertise` behind NAT, drive `F:`, 436 of 436 files matching, and the drive returning after a reboot. Documented the Windows 11 Tiberian Sun test with SafeDiscShim 0.9.0: the first launch reached the title screen and then crashed in `drvmgt.dll`, ejecting the disc made the game ask for the CD-ROM, and reloading it led to the same crash at startup.
 
 ## v0.5.0

@@ -4,7 +4,7 @@
 
 The game still checks for its original disc. SafeDiscShim does not remove that check. **Plain ISO images served by LanDisc do not pass the SafeDisc disc check yet.**
 
-LanDisc uses **v0.9.0**, a pre-release. **A test with Tiberian Sun on Windows 11 reached the title screen once, but the game also crashed; see [Windows 11 game test](#windows-11-game-test).** Antivirus programs may flag it because of the way it loads into games.
+LanDisc uses **v0.9.0**, a pre-release. **A test with Tiberian Sun on Windows 11 reached the title screen once, but the game also crashed; see [Windows 11 game test](#windows-11-game-test).** **On Windows 10 the same game reached the title screen with the disc present, including after a reload, and did not crash; see [Windows 10 game test](#windows-10-game-test).** Antivirus programs may flag it because of the way it loads into games.
 
 On the Windows 11 test machine, the installer was downloaded from the server's `/clients/` page. Its SHA-256 matched the pinned value above, and SafeDiscShim 0.9.0 installed. Windows listed it under installed apps, and `drvmgt.dll` was present in the 32-bit system folder. The Tiberian Sun game test is below.
 
@@ -23,6 +23,21 @@ Other game processes also recorded the same crash: the splash process `clokspl.e
 SafeDiscShim wrote `*_SafeDiscShim.log` files in the game's installation folder. They show SafeDiscShim 0.9.0 hooking device I/O and file calls, opening SecDrv, detecting SafeDisc ioctl version 1.03.000, and loading into the game. The shim logs contained only trace and information messages, with no warnings or errors. The crashes were recorded in the Windows Application event log.
 
 During these game runs, the LanDisc server log recorded only the slot eject and reload and the previously seen unsupported SCSI opcode 0xac. It recorded no sector read errors; this logging level may not record every medium error returned to the client. No fixes were attempted, and gameplay was not tested. The disc check still refused to start the game without the disc, but this combination is not reliable enough to start and play the game consistently.
+
+
+## Windows 10 game test
+
+The unmodified Command & Conquer: Tiberian Sun 1.0 GDI disc was served by LanDisc 0.5.0 as a raw BIN/CUE image over iSCSI to a Windows 10 Enterprise Evaluation VM (22H2, build 19045), with SafeDiscShim 0.9.0 installed. The installer came from the server's `/clients/` page, and its SHA-256 matched the pinned value. The game installed with the default options from that disc.
+
+The game was started from its shortcut target, `SUN.EXE`, without elevation. An earlier start through an elevated PowerShell session crashed immediately: `game.exe` recorded an access violation (0xc0000005) in `game.exe` itself, at offset 0x00006b37. That crash was not seen on the unelevated starts.
+
+| Run | Result |
+|---|---|
+| Disc inserted | The intro played and the game reached the title screen. It stayed there. Clicks on the GDI and Nod logos, and Enter, Space and Esc, did not advance past the title screen. The game did not crash. |
+| Disc ejected through the API | The test slot was ejected. The same disc was still visible on another slot that this test did not eject, and the game reached the title screen again. After that other drive was disconnected from this Windows session only, with no Tiberian Sun disc visible, the game refused to start with "Cannot locate the CD-ROM" and "Please insert the correct CD-ROM, select OK and restart application". |
+| Disc reloaded through the API | The drive showed the disc again, and the game reached the title screen. It did not crash at startup. |
+
+No dialog from SafeDiscShim appeared. The shim log for `clokspl.exe` shows SafeDiscShim 0.9.0 hooking device I/O and file calls. The `game.exe` and `game.ICD` shim logs from the last launch were empty. Gameplay past the title screen was not tested. Unlike the Windows 11 runs, these Windows 10 runs did not record the `drvmgt.dll` crash.
 
 ## Downloads
 

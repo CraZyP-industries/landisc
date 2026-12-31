@@ -23,6 +23,9 @@ This driver (`.LanDiscCD`) is an original, clean-room MIT-licensed implementatio
 6. **Retro68 Open-Source Toolchain** (https://github.com/autc04/Retro68)
    - Used for cross-compiling 68k Classic Mac OS binaries and `DRVR` resources.
 
+7. **Apple Computer, Inc., *Inside Macintosh: Files* and *Inside Macintosh: Devices***
+   - Positioning modes in `ioPosMode` and the Device Manager parameter block. Retro68's public Multiverse interface headers were also used for interface definitions.
+
 ## Clean-Room Statement
 
 No disassembly, reverse engineering, or source code from Apple's `.AppleCD` / `Apple CD/DVD Driver`, Roxio/Adaptec Toast CD Reader, Disk Copy, or mTCP was consulted or used. All code, icons, and documentation in this directory were written from scratch from the public specifications listed above.

@@ -38,7 +38,7 @@ _glue_open:
     movem.l %d1-%d7/%a0-%a6, -(%sp)
     move.l  %a1, -(%sp)                 /* dce */
     move.l  %a0, -(%sp)                 /* pb */
-    bsr.l   ldcd_drvr_open
+    bsr.w   ldcd_drvr_open
     addq.l  #8, %sp
     movem.l (%sp)+, %d1-%d7/%a0-%a6
     rts
@@ -47,7 +47,7 @@ _glue_close:
     movem.l %d1-%d7/%a0-%a6, -(%sp)
     move.l  %a1, -(%sp)
     move.l  %a0, -(%sp)
-    bsr.l   ldcd_drvr_close
+    bsr.w   ldcd_drvr_close
     addq.l  #8, %sp
     movem.l (%sp)+, %d1-%d7/%a0-%a6
     rts
@@ -56,7 +56,7 @@ _glue_prime:
     movem.l %d1-%d7/%a0-%a6, -(%sp)
     move.l  %a1, -(%sp)
     move.l  %a0, -(%sp)
-    bsr.l   ldcd_drvr_prime
+    bsr.w   ldcd_drvr_prime
     addq.l  #8, %sp
     movem.l (%sp)+, %d1-%d7/%a0-%a6
     bra.s   _io_done
@@ -65,7 +65,7 @@ _glue_ctl:
     movem.l %d1-%d7/%a0-%a6, -(%sp)
     move.l  %a1, -(%sp)
     move.l  %a0, -(%sp)
-    bsr.l   ldcd_drvr_control
+    bsr.w   ldcd_drvr_control
     addq.l  #8, %sp
     movem.l (%sp)+, %d1-%d7/%a0-%a6
     bra.s   _io_done
@@ -74,7 +74,7 @@ _glue_status:
     movem.l %d1-%d7/%a0-%a6, -(%sp)
     move.l  %a1, -(%sp)
     move.l  %a0, -(%sp)
-    bsr.l   ldcd_drvr_status
+    bsr.w   ldcd_drvr_status
     addq.l  #8, %sp
     movem.l (%sp)+, %d1-%d7/%a0-%a6
 

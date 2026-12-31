@@ -65,9 +65,16 @@ typedef struct {
     Boolean         drv_registered;
 } LanDiscDrvrGlobals;
 
+/* PostEvent(diskEvt, drvNum) via trap _PostEvent (0xA02F): D0 = event code, A0 = message */
+static void ldcd_post_disk_event(short drv_num) {
+    register long d0 __asm__("d0") = 7; /* diskEvt */
+    register long a0 __asm__("a0") = (long)drv_num;
+    __asm__ volatile (".short 0xA02F" : "+d"(d0) : "a"(a0) : "memory", "a1");
+}
+
 /* Pick an unused Drive Queue number >= 8 (IM: Devices) */
 static short find_free_drive_num(void) {
-    QHdrPtr q = GetDrvQHdr();
+    QHdrPtr q = (QHdrPtr)&LMGetDrvQHdr();
     short num;
     for (num = 8; num < 64; num++) {
         DrvQEl * el = (DrvQEl *)q->qHead;
@@ -144,19 +151,36 @@ OSErr ldcd_drvr_prime(IOParam *pb, DCtlPtr dce) {
         return wPrErr;
     }
 
-    /* Support both 32-bit ioPosOffset and 64-bit kWidePositioning (bit 5) */
-    if (pb->ioPosMode & (1 << 5)) {
-        const uint32_t *wpos = (const uint32_t *)&pb->ioPosOffset;
-        /* Big-endian 64-bit XIOParam.ioWPosOffset */
-        offset = ((uint64_t)wpos[0] << 32) | (uint64_t)wpos[1];
-    } else {
-        offset = (uint64_t)(uint32_t)dce->dCtlPosition;
+    /* Positioning mode in the low bits of ioPosMode (Inside Macintosh: Files):
+     * fsAtMark (0), fsFromStart (1), fsFromLEOF (2), fsFromMark (3). */
+    {
+        short mode = (short)(pb->ioPosMode & 0x000F);
+        uint64_t pos = (uint64_t)(uint32_t)pb->ioPosOffset;
+        if (pb->ioPosMode & 0x0100) {
+            /* Wide positioning (bit 8): ioPosOffset/ioPosOffsetHi hold a 64-bit offset. */
+            const uint32_t *wpos = (const uint32_t *)&pb->ioPosOffset;
+            pos = ((uint64_t)wpos[0] << 32) | (uint64_t)wpos[1];
+        }
+        switch (mode) {
+            case 1: /* fsFromStart */
+                offset = pos;
+                break;
+            case 3: /* fsFromMark */
+                offset = (uint64_t)(uint32_t)dce->dCtlPosition + pos;
+                break;
+            case 2: /* fsFromLEOF */
+                offset = (uint64_t)ldcd_total_blocks_512(&g->cd) * 512u + pos;
+                break;
+            default: /* fsAtMark */
+                offset = (uint64_t)(uint32_t)dce->dCtlPosition;
+                break;
+        }
     }
 
     rc = ldcd_read_bytes(&g->cd, offset, (uint32_t)pb->ioReqCount,
                          (uint8_t *)pb->ioBuffer, &actual);
     pb->ioActCount = (long)actual;
-    dce->dCtlPosition += (long)actual;
+    dce->dCtlPosition = (long)(offset + actual);
 
     if (rc == LDCD_ERR_OFFLINE) {
         sync_dqe_size(g);
@@ -200,7 +224,7 @@ OSErr ldcd_drvr_control(CntrlParam *pb, DCtlPtr dce) {
             int ev = ldcd_poll_media(&g->cd);
             if (ev == LDCD_POLL_INSERTED || ev == LDCD_POLL_CHANGED) {
                 sync_dqe_size(g);
-                PostEvent(diskEvt, (long)g->drv_num);
+                ldcd_post_disk_event(g->drv_num);
             } else if (ev == LDCD_POLL_EJECTED) {
                 sync_dqe_size(g);
             }
@@ -267,7 +291,7 @@ OSErr ldcd_drvr_control(CntrlParam *pb, DCtlPtr dce) {
                       cfg->slot_name, mac_udp_exchange, &g->udp);
             if (ldcd_mount(&g->cd) == LDCD_NO_ERR) {
                 sync_dqe_size(g);
-                PostEvent(diskEvt, (long)g->drv_num);
+                ldcd_post_disk_event(g->drv_num);
                 return noErr;
             }
             sync_dqe_size(g);
@@ -292,7 +316,7 @@ OSErr ldcd_drvr_control(CntrlParam *pb, DCtlPtr dce) {
         case LDCD_CS_FORCE_MOUNT:
             if (ldcd_mount(&g->cd) == LDCD_NO_ERR) {
                 sync_dqe_size(g);
-                PostEvent(diskEvt, (long)g->drv_num);
+                ldcd_post_disk_event(g->drv_num);
                 return noErr;
             }
             sync_dqe_size(g);

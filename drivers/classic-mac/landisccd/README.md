@@ -39,6 +39,26 @@ cmake --build .
 
 This produces `LanDiscCD.bin` (MacBinary), `LanDiscCD.dsk`, and `LanDiscCD.APPL`. Because 68k `DRVR` code runs natively on 68k Macs and through the built-in 68k emulator on PowerPC Macs, the 68k build covers System 7.0 through Mac OS 9.2.2.
 
+### Experimental standalone DRVR and installer
+
+The CMake build above produces an application. To build a flat 68k `DRVR` and a MacBinary installer that loads it, run this inside a Retro68 environment:
+
+```sh
+cd drivers/classic-mac/landisccd
+python3 build_installer.py /tmp/landisccd-package 192.0.2.1 2002 disc1
+```
+
+Replace the documentation address with the LanDisc server's IPv4 address. The script expects Retro68 at `/opt/Retro68`; set `RETRO68` to use another location. If the Retro68 installation was built under a different path, make that path available as well (the Docker image used for this work needed `/tmp/Retro68-build`). The installer links the driver directly at address 0 and records absolute relocations in `LCRL` 128.
+
+Outputs:
+
+- `LanDiscCD.drvr`: the unrelocated flat driver image.
+- `LanDiscCD-Install.bin`: a MacBinary application containing `DRVR` 128, `LCRL` 128, and `LDCF` 128. `LDCF` stores a big-endian IPv4 address, a big-endian UDP port, a one-byte slot-name length, and the slot name.
+
+When transferred, preserve the resource fork. An HFS hybrid CD preserves it; copying a MacBinary file off a plain ISO 9660 CD into the Finder left it as a data-fork document. The installer copies the driver into the system heap, relocates it, installs it in a free Device Manager unit, opens it, and writes `LanDiscCD Log` to the root of the startup volume. The driver stays installed until the Mac restarts. This standalone build uses `-mcpu=68020`.
+
+**Live test status:** On a cloned Mac OS 9.2.2 guest in QEMU, the installer transferred successfully, but launching it caused system error type 10 (unimplemented instruction). The driver's CD-ROM mount, file reads, eject, and hot-swap have therefore not been verified live.
+
 ## Provenance
 
 See [PROVENANCE.md](PROVENANCE.md) for the list of public Apple and protocol specifications used. No disassembly of Apple or Toast code was performed.

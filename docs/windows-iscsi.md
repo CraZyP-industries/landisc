@@ -127,7 +127,7 @@ The disc was the raw BIN/CUE image of the Command & Conquer: Tiberian Sun GDI di
 | Read the disc | 436 of 436 files matched the server's SHA-256; no read errors |
 | Reboot | `F:` labelled `TS1` came back on its own through the persistent logon; 436 of 436 files matched again |
 
-The server log repeats `iscsi unsupported scsi opcode` for opcode `0xac` (GET PERFORMANCE) while Windows uses the drive. The drive still mounted, read every file correctly and returned after the reboot, so this looks harmless, but Windows' reaction to the unsupported command was not examined further.
+The server log repeats `iscsi unsupported scsi opcode` for opcode `0xac` (GET PERFORMANCE) while Windows uses the drive. The drive still mounted, read every file correctly and returned after the reboot, so this looks harmless, but Windows' reaction to the unsupported command was not examined further. Later versions answer GET PERFORMANCE, so this message no longer appears.
 
 This test used a VM on the same machine as the server, over a virtual NAT network. It does not measure performance over a real network.
 

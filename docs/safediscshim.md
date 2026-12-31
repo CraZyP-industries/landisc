@@ -24,6 +24,13 @@ SafeDiscShim wrote `*_SafeDiscShim.log` files in the game's installation folder.
 
 During these game runs, the LanDisc server log recorded only the slot eject and reload and the previously seen unsupported SCSI opcode 0xac. It recorded no sector read errors; this logging level may not record every medium error returned to the client. No fixes were attempted, and gameplay was not tested. The disc check still refused to start the game without the disc, but this combination is not reliable enough to start and play the game consistently.
 
+## Troubleshooting: crash in `drvmgt.dll` on Windows 11
+
+On Windows 11 (build 26300), Tiberian Sun 1.0 with SafeDiscShim 0.9.0 may crash with an access violation (0xc0000005) in SafeDiscShim's `drvmgt.dll` at offset 0x00067c3e. This matches [SafeDiscShim issue #60](https://github.com/RibShark/SafeDiscShim/issues/60).
+
+In a later test on the same Windows 11 VM, turning off Smart App Control, which had been in evaluation mode, and restarting Windows prevented this crash. With the disc inserted, the game reached the intro and title screen and stayed open without crashing. With the disc ejected, it asked for the disc and exited normally after the message was dismissed. Enabling DirectPlay alone did not help, and enabling it together with turning Smart App Control off made no further difference. The tests did not get past the title screen, so the main menu and gameplay remain unverified.
+
+Smart App Control protects Windows against untrusted apps. Turning it off reduces that protection; prefer testing this on a VM with a snapshot, and read [Microsoft's Smart App Control information](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003) before changing the setting under **Windows Security > App & browser control > Smart App Control settings**.
 
 ## Windows 10 game test
 

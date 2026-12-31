@@ -84,6 +84,8 @@ type Disc struct {
 	ids      identificationCache
 	ccdTOC   [][11]byte
 	b6tMCN   string
+	cdText   []byte
+	ecm      *ecmReader
 }
 
 func sibling(path, ext string) string {
@@ -119,6 +121,16 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		err = d.openMDS(path)
 	case ".b6t", ".b5t":
 		err = d.openB6T(path)
+	case ".nrg":
+		err = d.openNRG(path)
+	case ".cdi":
+		err = d.openCDI(path)
+	case ".mdx":
+		err = d.openMDX(path)
+	case ".toc":
+		err = d.openTOC(path)
+	case ".ecm":
+		err = d.openECM(path)
 	default:
 		err = d.openBare(path)
 	}
@@ -126,7 +138,7 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		d.Close()
 		return nil, err
 	}
-	if len(d.segments) == 0 {
+	if len(d.segments) == 0 && d.ecm == nil {
 		d.Close()
 		return nil, ErrNotRaw
 	}
@@ -148,6 +160,10 @@ func (d *Disc) Close() error {
 	if d.c2 != nil {
 		d.c2.Close()
 		d.c2 = nil
+	}
+	if d.ecm != nil {
+		d.ecm.Close()
+		d.ecm = nil
 	}
 	return nil
 }
@@ -502,6 +518,18 @@ func (d *Disc) locate(dlba int64) (segment, int64, bool) {
 // RawSector reads the 2352-byte sector at cooked LBA lba. ok is false when
 // the sector is not stored in the image.
 func (d *Disc) RawSector(lba int64) (sec []byte, audio bool, ok bool) {
+	if d.ecm != nil {
+		dlba := lba + d.base
+		if dlba < 0 || dlba >= d.LeadOut {
+			return nil, false, false
+		}
+		buf := make([]byte, rawSector)
+		n, _ := d.ecm.ReadAt(buf, dlba*rawSector)
+		if n < rawSector {
+			return nil, false, false
+		}
+		return buf, d.audioAt(dlba), true
+	}
 	s, off, found := d.locate(lba + d.base)
 	if !found {
 		return nil, false, false

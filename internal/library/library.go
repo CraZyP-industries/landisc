@@ -14,6 +14,7 @@ import (
 
 	"github.com/CraZyP-industries/landisc/internal/cue"
 	"github.com/CraZyP-industries/landisc/internal/discimage"
+	"github.com/CraZyP-industries/landisc/internal/rawdisc"
 )
 
 // Image is one indexed disc image.
@@ -89,7 +90,13 @@ func (l *Library) Rescan() error {
 		if ext == ".mds" || ext == ".ccd" || ext == ".b6t" || ext == ".b5t" {
 			companions[strings.ToLower(strings.TrimSuffix(p, filepath.Ext(p)))] = true
 		}
-		if ext != ".cue" {
+		if ext == ".toc" {
+			for _, f := range rawdisc.TOCReferencedFiles(p) {
+				referenced[f] = true
+			}
+			return nil
+		}
+		if ext != ".cue" && ext != ".toc" {
 			return nil
 		}
 		if sh, err := cue.Parse(p); err == nil {

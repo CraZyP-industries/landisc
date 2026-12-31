@@ -86,7 +86,7 @@ type Image struct {
 func Open(path string) (*Image, error) {
 	im := &Image{Path: path}
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".ccd", ".mds", ".b6t", ".b5t":
+	case ".ccd", ".mds", ".b6t", ".b5t", ".nrg", ".cdi", ".mdx", ".toc", ".ecm":
 		// CloneCD, Alcohol 120% and BlindWrite descriptors: read the raw sectors
 		// of the companion .img/.mdf/.b6i/.b5i as cooked 2048-byte blocks.
 		rd, err := rawdisc.Open(path, 0)

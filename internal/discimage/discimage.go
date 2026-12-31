@@ -73,6 +73,8 @@ type Image struct {
 	hfs     *hfs.Volume
 	cueR    *cue.Reader
 	rawMode string // e.g. "mode2/2352" for raw sectors
+	audio   bool   // audio-only CD: no file system, raw sectors served over iSCSI
+	audioN  int    // number of audio tracks on an audio-only CD
 
 	label  string
 	format string
@@ -95,6 +97,9 @@ func Open(path string) (*Image, error) {
 		im.ra = &rawCooked{d: rd}
 		im.rawMode = rd.Format
 		if err := im.probe(); err != nil {
+			if im.acceptAudioOnly(rd) {
+				return im, nil
+			}
 			im.Close()
 			return nil, err
 		}
@@ -103,6 +108,9 @@ func Open(path string) (*Image, error) {
 	if strings.EqualFold(filepath.Ext(path), ".cue") {
 		cr, err := cue.Open(path)
 		if err != nil {
+			if im.openAudioOnly(path) {
+				return im, nil
+			}
 			return nil, err
 		}
 		im.cueR = cr
@@ -151,6 +159,46 @@ func Open(path string) (*Image, error) {
 	}
 	return im, nil
 }
+
+// openAudioOnly accepts a BIN/CUE whose tracks are all audio. Such a disc has
+// no file system; the slot views are empty and the iSCSI drive serves the
+// raw audio sectors.
+func (im *Image) openAudioOnly(path string) bool {
+	rd, err := rawdisc.Open(path, 0)
+	if err != nil {
+		return false
+	}
+	im.closers = append(im.closers, rd)
+	im.ra = &rawCooked{d: rd}
+	im.rawMode = rd.Format
+	if im.acceptAudioOnly(rd) {
+		return true
+	}
+	im.Close()
+	im.closers = nil
+	im.ra = nil
+	return false
+}
+
+// acceptAudioOnly marks the image as an audio-only CD when every track is audio.
+func (im *Image) acceptAudioOnly(rd *rawdisc.Disc) bool {
+	if len(rd.Tracks) == 0 || rd.Sectors() <= 0 {
+		return false
+	}
+	for _, t := range rd.Tracks {
+		if !t.Audio {
+			return false
+		}
+	}
+	im.audio = true
+	im.audioN = len(rd.Tracks)
+	im.format = fmt.Sprintf("audio cd (%s, %d audio)", rd.Format, im.audioN)
+	im.label = "AUDIO CD"
+	return true
+}
+
+// AudioOnly reports whether the image is an audio CD without a data track.
+func (im *Image) AudioOnly() bool { return im.audio }
 
 func known(r io.ReaderAt) bool {
 	if sig(r, 16*2048+1, 5) == "CD001" {
@@ -263,6 +311,8 @@ func safeJoin(root, rel string) (string, bool) {
 // ExtractPC writes the PC view (data forks, PC names) into dst.
 func (im *Image) ExtractPC(dst string, opt Options) (files int, written int64, err error) {
 	switch {
+	case im.audio:
+		return 0, 0, nil
 	case im.iso != nil:
 		return im.iso.Extract(dst, iso9660.ExtractOptions{Pref: iso9660.NamePreference(opt.PCNames), Symlinks: opt.Symlinks})
 	case im.udf != nil:

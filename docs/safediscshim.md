@@ -4,7 +4,7 @@
 
 The game still checks for its original disc. SafeDiscShim does not remove that check. **Plain ISO images served by LanDisc do not pass the SafeDisc disc check yet.**
 
-LanDisc uses **v0.9.0**, a pre-release. **A test with Tiberian Sun on Windows 11 reached the title screen once, but the game also crashed; see [Windows 11 game test](#windows-11-game-test).** Antivirus programs may flag it because of the way it loads into games.
+LanDisc uses **v0.9.0**, a pre-release. **A test with Tiberian Sun on Windows 11 reached the title screen once, but the game also crashed; see [Windows 11 game test](#windows-11-game-test).** **On Windows 10 the same game reached the title screen with the disc present, including after a reload, and did not crash; see [Windows 10 game test](#windows-10-game-test).** Antivirus programs may flag it because of the way it loads into games.
 
 On the Windows 11 test machine, the installer was downloaded from the server's `/clients/` page. Its SHA-256 matched the pinned value above, and SafeDiscShim 0.9.0 installed. Windows listed it under installed apps, and `drvmgt.dll` was present in the 32-bit system folder. The Tiberian Sun game test is below.
 
@@ -31,6 +31,20 @@ On Windows 11 (build 26300), Tiberian Sun 1.0 with SafeDiscShim 0.9.0 may crash 
 In a later test on the same Windows 11 VM, turning off Smart App Control, which had been in evaluation mode, and restarting Windows prevented this crash. With the disc inserted, the game reached the intro and title screen and stayed open without crashing. With the disc ejected, it asked for the disc and exited normally after the message was dismissed. Enabling DirectPlay alone did not help, and enabling it together with turning Smart App Control off made no further difference. The tests did not get past the title screen, so the main menu and gameplay remain unverified.
 
 Smart App Control protects Windows against untrusted apps. Turning it off reduces that protection; prefer testing this on a VM with a snapshot, and read [Microsoft's Smart App Control information](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003) before changing the setting under **Windows Security > App & browser control > Smart App Control settings**.
+
+## Windows 10 game test
+
+The unmodified Command & Conquer: Tiberian Sun 1.0 GDI disc was served by LanDisc 0.5.0 as a raw BIN/CUE image over iSCSI to a Windows 10 Enterprise Evaluation VM (22H2, build 19045), with SafeDiscShim 0.9.0 installed. The installer came from the server's `/clients/` page, and its SHA-256 matched the pinned value. The game installed with the default options from that disc.
+
+The game was started from its shortcut target, `SUN.EXE`, without elevation. An earlier start through an elevated PowerShell session crashed immediately: `game.exe` recorded an access violation (0xc0000005) in `game.exe` itself, at offset 0x00006b37. That crash was not seen on the unelevated starts.
+
+| Run | Result |
+|---|---|
+| Disc inserted | The intro played and the game reached the title screen. It stayed there. Clicks on the GDI and Nod logos, and Enter, Space and Esc, did not advance past the title screen. The game did not crash. |
+| Disc ejected through the API | The test slot was ejected. The same disc was still visible on another slot that this test did not eject, and the game reached the title screen again. After that other drive was disconnected from this Windows session only, with no Tiberian Sun disc visible, the game refused to start with "Cannot locate the CD-ROM" and "Please insert the correct CD-ROM, select OK and restart application". |
+| Disc reloaded through the API | The drive showed the disc again, and the game reached the title screen. It did not crash at startup. |
+
+No dialog from SafeDiscShim appeared. The shim log for `clokspl.exe` shows SafeDiscShim 0.9.0 hooking device I/O and file calls. The `game.exe` and `game.ICD` shim logs from the last launch were empty. Gameplay past the title screen was not tested. Unlike the Windows 11 runs, these Windows 10 runs did not record the `drvmgt.dll` crash.
 
 ## Downloads
 

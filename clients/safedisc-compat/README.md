@@ -18,6 +18,11 @@ The observer did not change the game's outcome in the tests. See
 Observer logs can grow to several megabytes because every recorded open and
 close of the driver is written too.
 
+Version 0.0.3 can optionally save the **complete** input and output buffers
+of each recorded secdrv request (`--capture-full`). It is off by default, and
+the files go to a private local folder. See
+[full-buffer capture](../../docs/safedisc-compat.md#full-buffer-capture).
+
 Design: [docs/safedisc-compat.md](../../docs/safedisc-compat.md)
 Sources: [PROVENANCE.md](PROVENANCE.md)
 
@@ -27,6 +32,7 @@ Sources: [PROVENANCE.md](PROVENANCE.md)
 |---|---|
 | `src/sdc_protocol.c` | Classifies a request: IOCTL `0xCA002813`, TYPE 0x96, 0x97, 0x98 |
 | `src/sdc_policy.c` | Decides observe or passive (SafeDiscShim present) |
+| `src/sdc_capture.c` | Optional full-buffer capture: on/off switch, hex encoding, folder check |
 | `src/sdc_observer.c` | DLL loaded into the game; logs requests, never changes results |
 | `src/sdc_launch.c` | Launcher that asks for consent, then starts one game with the DLL |
 | `tools/sdc_probe.c` | Our own test program that sends the same kind of requests |
@@ -51,7 +57,17 @@ Needs `i686-w64-mingw32-gcc` and `x86_64-w64-mingw32-gcc`.
 landisc-sdc-launch.exe --status
 landisc-sdc-launch.exe sdc-probe.exe
 landisc-sdc-launch.exe --yes sdc-probe.exe
+landisc-sdc-launch.exe --yes --observe-anyway --capture-full C:\caps game.exe
 ```
+
+`--observe-anyway` is the explicit observe-only override: it loads the
+observer even when SafeDiscShim is installed, for example to record what a
+game sends and what SafeDiscShim answers on Windows 10 or 11. It only
+records and never changes a result.
+
+`--capture-full [dir]` also writes the full buffers to `dir`, or to
+`landisc-sdc-private-captures` next to the launcher. Keep those files
+private; never commit them.
 
 The log is written next to the DLL as `landisc-sdc-observe-<pid>.log`.
 

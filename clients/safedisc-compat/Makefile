@@ -16,7 +16,7 @@ CFLAGS   ?= -O2 -Wall -Wextra -Werror -std=c99
 WINCFLAGS = -O2 -Wall -Wextra -Werror -D_WIN32_WINNT=0x0600
 WINLIBS   = -ladvapi32
 
-PORTABLE = src/sdc_protocol.c src/sdc_policy.c
+PORTABLE = src/sdc_protocol.c src/sdc_policy.c src/sdc_capture.c
 
 .PHONY: all test win32 win64 obs-tools clean
 
@@ -25,7 +25,7 @@ all: test win32 win64
 test: build/test_sdc
 	./build/test_sdc
 
-build/test_sdc: tests/test_sdc.c $(PORTABLE) include/sdc_protocol.h include/sdc_policy.h
+build/test_sdc: tests/test_sdc.c $(PORTABLE) include/sdc_protocol.h include/sdc_policy.h include/sdc_capture.h
 	mkdir -p build
 	$(CC) $(CFLAGS) -Iinclude -o $@ tests/test_sdc.c $(PORTABLE)
 

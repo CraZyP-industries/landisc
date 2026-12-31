@@ -218,6 +218,41 @@ black-box observation then shows how to produce the replies, consider an
 optional responder that is off by default. It must preserve the game's disc
 check and never make a missing disc pass.
 
+## Full-buffer capture
+
+Observer 0.0.3 can optionally save the complete buffers of each recorded
+secdrv request. It is **off by default**.
+
+- Turn it on with `landisc-sdc-launch.exe --capture-full [dir] <game.exe>`,
+  or by setting `LANDISC_SDC_FULL_CAPTURE=1` for a program started by the
+  launcher. Any other value leaves it off. Without `--capture-full`, the
+  launcher clears `LANDISC_SDC_FULL_CAPTURE`, so a setting inherited from a
+  parent process cannot turn it on.
+- The files go to a private local folder: `dir` if given, otherwise
+  `LANDISC_SDC_CAPTURE_DIR`, otherwise a `landisc-sdc-private-captures`
+  folder next to the DLL. The folder must be an absolute local path; UNC
+  and relative paths are refused and the default is used instead.
+- For each process, `landisc-sdc-full-<pid>.log` holds one record per
+  request: a header line (record number, matching line number in the normal
+  log, process id, API, handle, IOCTL, lengths, result, error, bytes
+  returned, tick counts and local time), then `in_before`, `in_after` and
+  `out_after` as full hex. `landisc-sdc-full-<pid>.index` holds one short
+  line per request, so the last request before a crash can be found.
+- Buffers longer than 65,536 bytes are cut there and marked `[truncated]`.
+  Buffers are copied only from committed, readable pages, so a bad pointer
+  cannot crash the game; a short copy is marked `[partial]`.
+- Only requests that the normal log records with buffer contents are
+  captured: secdrv IOCTLs, or any IOCTL on a tracked Secdrv handle.
+- Capture only reads copies of the buffers after the real call returns. It
+  never changes a result.
+
+When kernel32's `DeviceIoControl` is hooked, one game call is recorded
+twice: once as `DeviceIoControl` and once as the `NtDeviceIoControlFile`
+call inside it. Count one of the two.
+
+Capture files can contain disc-check data. Keep them private and never
+commit them.
+
 ## How it gets loaded
 
 Design goals: the user's consent, and as few system-wide changes as possible.
@@ -285,8 +320,10 @@ running.
 - Before starting, the launcher looks for an uninstall entry whose name
   contains "SafeDiscShim" (HKLM 32-bit and 64-bit views, and HKCU).
 - If it finds one, it starts the game normally without the observer and says
-  so. `--observe-anyway` loads the observer anyway, but it still only
-  records.
+  so. `--observe-anyway` is the explicit **observe-only override**: it loads
+  the observer anyway, but it still only records and never changes a
+  result. It is meant for tests that record what a game sends and what
+  SafeDiscShim answers, on a Windows where SafeDiscShim is installed.
 - The DLL also checks for a loaded module whose name contains
   "safediscshim". If it finds one, it stops logging.
 - Because the observer never changes a result, even if both were loaded the

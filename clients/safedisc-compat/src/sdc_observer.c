@@ -17,6 +17,13 @@
  * It does not patch, unpack or decrypt game code, and it does not touch the
  * game's disc check.
  *
+ * Optional full-buffer capture (0.0.3): when LANDISC_SDC_FULL_CAPTURE=1,
+ * every recorded secdrv request is also written with its complete input
+ * buffer before the call, input buffer after the call and output buffer
+ * after the call, to a private local folder (LANDISC_SDC_CAPTURE_DIR, or
+ * the DLL's own folder). Off by default. Capture only reads copies; it
+ * never changes a result.
+ *
  * MIT License. Copyright (c) 2026 CraZyP Industries LLC.
  */
 #define WIN32_LEAN_AND_MEAN
@@ -27,8 +34,9 @@
 
 #include "sdc_protocol.h"
 #include "sdc_policy.h"
+#include "sdc_capture.h"
 
-#define SDC_VERSION "0.0.2-experimental"
+#define SDC_VERSION "0.0.3-experimental"
 #define SDC_MAX_DUMP 64u
 
 typedef BOOL(WINAPI *DeviceIoControl_fn)(HANDLE, DWORD, LPVOID, DWORD, LPVOID, DWORD, LPDWORD, LPOVERLAPPED);
@@ -45,6 +53,13 @@ static char log_path[MAX_PATH];
 static volatile LONG mode = SDC_MODE_OBSERVE;
 static volatile LONG seq = 0;
 static volatile LONG hooks_installed = 0;
+
+/* Optional full-buffer capture. */
+static volatile LONG capture_full = 0;
+static char capture_dir[MAX_PATH];
+static char capture_path[MAX_PATH];
+static char capture_index_path[MAX_PATH];
+static volatile LONG capture_seq = 0;
 
 typedef HANDLE(WINAPI *CreateFileA_fn)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef HANDLE(WINAPI *CreateFileW_fn)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
@@ -101,6 +116,125 @@ static void setup_log_path(HMODULE self)
     if (!slash) return;
     *(slash + 1) = 0;
     snprintf(log_path, sizeof log_path, "%slandisc-sdc-observe-%lu.log", path, (unsigned long)GetCurrentProcessId());
+}
+
+/* ---------- optional full-buffer capture ---------- */
+
+static void setup_capture(HMODULE self)
+{
+    char v[16], dir[MAX_PATH], own[MAX_PATH];
+    DWORD n;
+    capture_full = 0;
+    n = GetEnvironmentVariableA("LANDISC_SDC_FULL_CAPTURE", v, sizeof v);
+    if (n == 0 || n >= sizeof v || !sdc_capture_enabled_value(v)) return;
+    dir[0] = 0;
+    n = GetEnvironmentVariableA("LANDISC_SDC_CAPTURE_DIR", dir, sizeof dir);
+    if (n == 0 || n >= sizeof dir || !sdc_capture_dir_ok(dir)) {
+        /* Default: a private subfolder next to the DLL. */
+        n = GetModuleFileNameA(self, own, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) return;
+        {
+            char *slash = strrchr(own, '\\');
+            if (!slash) return;
+            *slash = 0;
+        }
+        snprintf(dir, sizeof dir, "%s\\landisc-sdc-private-captures", own);
+        if (!sdc_capture_dir_ok(dir)) return;
+    }
+    n = (DWORD)strlen(dir);
+    while (n > 3 && (dir[n - 1] == '\\' || dir[n - 1] == '/')) dir[--n] = 0;
+    if (!CreateDirectoryA(dir, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) return;
+    snprintf(capture_dir, sizeof capture_dir, "%s", dir);
+    snprintf(capture_path, sizeof capture_path, "%s\\landisc-sdc-full-%lu.log", dir, (unsigned long)GetCurrentProcessId());
+    snprintf(capture_index_path, sizeof capture_index_path, "%s\\landisc-sdc-full-%lu.index", dir, (unsigned long)GetCurrentProcessId());
+    capture_full = 1;
+}
+
+/* Copy up to SDC_CAPTURE_MAX readable bytes of buf. Returns the copy (caller
+ * frees) or NULL. *got gets the bytes copied. Pages that cannot be read end
+ * the copy early, so a bad pointer never crashes the game. */
+static unsigned char *safe_copy(const void *buf, size_t len, size_t *got)
+{
+    unsigned char *dst;
+    const unsigned char *src = (const unsigned char *)buf;
+    size_t want = sdc_capture_len(len), done = 0;
+    *got = 0;
+    if (!buf || want == 0) return NULL;
+    dst = (unsigned char *)HeapAlloc(GetProcessHeap(), 0, want);
+    if (!dst) return NULL;
+    while (done < want) {
+        MEMORY_BASIC_INFORMATION mbi;
+        size_t chunk;
+        if (!VirtualQuery(src + done, &mbi, sizeof mbi)) break;
+        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || mbi.Protect == 0) break;
+        chunk = (size_t)((const unsigned char *)mbi.BaseAddress + mbi.RegionSize - (src + done));
+        if (chunk > want - done) chunk = want - done;
+        memcpy(dst + done, src + done, chunk);
+        done += chunk;
+    }
+    if (done == 0) { HeapFree(GetProcessHeap(), 0, dst); return NULL; }
+    *got = done;
+    return dst;
+}
+
+static void capture_field(FILE *f, const char *name, const unsigned char *buf, size_t got, size_t len)
+{
+    char *hex;
+    fprintf(f, "%s=", name);
+    if (!buf) { fputs(len ? "unreadable" : "-", f); fputc('\n', f); return; }
+    hex = (char *)HeapAlloc(GetProcessHeap(), 0, 2 * got + 2);
+    if (!hex) { fputs("nomem\n", f); return; }
+    sdc_hex_encode(hex, 2 * got + 2, buf, got);
+    fputs(hex, f);
+    HeapFree(GetProcessHeap(), 0, hex);
+    if (got < sdc_capture_len(len)) fprintf(f, " [partial %lu of %lu]", (unsigned long)got, (unsigned long)len);
+    if (sdc_capture_truncated(len)) fputs(" [truncated]", f);
+    fputc('\n', f);
+}
+
+/* Write one full record. log_seq is the sequence number of the matching
+ * line in the normal log, so records can be tied to opens and closes. */
+static void capture_record(LONG log_seq, const char *api, HANDLE h, DWORD code, int sech,
+                           const unsigned char *before, size_t before_got,
+                           const void *in, DWORD in_len, const void *out, DWORD out_len,
+                           int ok, DWORD err, ULONG_PTR info, DWORD tick_before, DWORD tick_after)
+{
+    unsigned char *in_after = NULL, *out_after = NULL;
+    size_t in_got = 0, out_got = 0;
+    FILE *f;
+    LONG c;
+    if (!capture_full || mode == SDC_MODE_PASSIVE) return;
+    in_after = safe_copy(in, in_len, &in_got);
+    out_after = (out == in) ? NULL : safe_copy(out, out_len, &out_got);
+    c = InterlockedIncrement(&capture_seq);
+    EnterCriticalSection(&log_lock);
+    f = fopen(capture_path, "a");
+    if (f) {
+        SYSTEMTIME st;
+        GetLocalTime(&st);
+        fprintf(f, "C%ld log=#%ld pid=%lu api=%s handle=%p secdrv_handle=%d ioctl=0x%08lx in_len=%lu out_len=%lu ok=%d err=%lu info=%lu tick_before=%lu tick_after=%lu time=%02u:%02u:%02u.%03u in_ptr=%p out_ptr=%p same_buffer=%d\n",
+                (long)c, (long)log_seq, (unsigned long)GetCurrentProcessId(), api, (void *)h, sech, (unsigned long)code,
+                (unsigned long)in_len, (unsigned long)out_len, ok, (unsigned long)err, (unsigned long)info,
+                (unsigned long)tick_before, (unsigned long)tick_after,
+                st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, in, out, out == in);
+        capture_field(f, "in_before", before, before_got, in_len);
+        capture_field(f, "in_after", in_after, in_got, in_len);
+        if (out == in) fputs("out_after=same-as-in_after\n", f);
+        else capture_field(f, "out_after", out_after, out_got, out_len);
+        fclose(f);
+    }
+    /* Small index line, flushed separately, so the last request before a
+     * crash is still identifiable even if the big file is incomplete. */
+    f = fopen(capture_index_path, "a");
+    if (f) {
+        fprintf(f, "C%ld log=#%ld ioctl=0x%08lx in_len=%lu out_len=%lu ok=%d err=%lu info=%lu tick=%lu\n",
+                (long)c, (long)log_seq, (unsigned long)code, (unsigned long)in_len, (unsigned long)out_len,
+                ok, (unsigned long)err, (unsigned long)info, (unsigned long)tick_after);
+        fclose(f);
+    }
+    LeaveCriticalSection(&log_lock);
+    if (in_after) HeapFree(GetProcessHeap(), 0, in_after);
+    if (out_after) HeapFree(GetProcessHeap(), 0, out_after);
 }
 
 /* ---------- coexistence detection ---------- */
@@ -253,14 +387,14 @@ static void wide_to_utf8(const WCHAR *w, size_t chars, char *dst, size_t dst_sz)
 
 /* ---------- hooks ---------- */
 
-static void record(const char *api, HANDLE h, DWORD code, const void *in_before, const void *in, DWORD in_len,
+static LONG record(const char *api, HANDLE h, DWORD code, const void *in_before, const void *in, DWORD in_len,
                    const void *out, DWORD out_len, int ok, DWORD err, ULONG_PTR info)
 {
     sdc_request r;
     char inhex[SDC_MAX_DUMP * 2 + 8], beforehex[SDC_MAX_DUMP * 2 + 8], outhex[SDC_MAX_DUMP * 2 + 8], line[900];
     LONG n;
     int sech;
-    if (mode == SDC_MODE_PASSIVE) return;
+    if (mode == SDC_MODE_PASSIVE) return 0;
     sdc_classify(code, in_before ? in_before : in, in_len, &r);
     sech = is_sec_handle(h);
     /* Log every secdrv request, plus any other IOCTL code, so unknown
@@ -280,6 +414,17 @@ static void record(const char *api, HANDLE h, DWORD code, const void *in_before,
                  (long)n, api, (void *)h, (unsigned long)code, (unsigned long)in_len, (unsigned long)out_len, ok, (unsigned long)err);
     }
     log_line(line);
+    return n;
+}
+
+/* Should this call's full buffers be captured? Only secdrv requests or
+ * requests on a tracked secdrv handle, like the detailed log lines. */
+static int capture_wanted(DWORD code, HANDLE h)
+{
+    sdc_request r;
+    if (!capture_full || mode == SDC_MODE_PASSIVE) return 0;
+    sdc_classify(code, NULL, 0, &r);
+    return sdc_is_secdrv_request(r.kind) || is_sec_handle(h);
 }
 
 static BOOL WINAPI hook_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_len,
@@ -287,14 +432,27 @@ static BOOL WINAPI hook_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD i
 {
     unsigned char before[SDC_MAX_DUMP];
     DWORD blen = in_len < SDC_MAX_DUMP ? in_len : SDC_MAX_DUMP;
+    unsigned char *full_before = NULL;
+    size_t full_got = 0;
+    int full;
     BOOL ok;
-    DWORD err;
+    DWORD err, t0, t1;
+    LONG n;
     /* The driver can change the input buffer (METHOD_NEITHER), so keep a copy. */
     if (in && blen) memcpy(before, in, blen);
+    full = capture_wanted(code, h);
+    if (full) full_before = safe_copy(in, in_len, &full_got);
+    t0 = GetTickCount();
     ok = real_DeviceIoControl(h, code, in, in_len, out, out_len, ret, ov);
     err = GetLastError();
+    t1 = GetTickCount();
     /* Overlapped calls may not have finished; record what is there. */
-    record("DeviceIoControl", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, ok ? 1 : 0, ok ? 0 : err, ret ? *ret : 0);
+    n = record("DeviceIoControl", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, ok ? 1 : 0, ok ? 0 : err, ret ? *ret : 0);
+    if (full) {
+        capture_record(n, "DeviceIoControl", h, code, is_sec_handle(h), full_before, full_got, in, in_len, out, out_len,
+                       ok ? 1 : 0, ok ? 0 : err, ret ? *ret : 0, t0, t1);
+        if (full_before) HeapFree(GetProcessHeap(), 0, full_before);
+    }
     SetLastError(err);
     return ok;
 }
@@ -304,13 +462,26 @@ static NTSTATUS_ NTAPI hook_NtDeviceIoControlFile(HANDLE h, HANDLE ev, PVOID apc
 {
     unsigned char before[SDC_MAX_DUMP];
     ULONG blen = in_len < SDC_MAX_DUMP ? in_len : SDC_MAX_DUMP;
+    unsigned char *full_before = NULL;
+    size_t full_got = 0;
+    int full;
     NTSTATUS_ st;
-    DWORD err;
+    DWORD err, t0, t1;
+    LONG n;
     if (in && blen) memcpy(before, in, blen);
+    full = capture_wanted(code, h);
+    if (full) full_before = safe_copy(in, in_len, &full_got);
+    t0 = GetTickCount();
     st = real_NtDeviceIoControlFile(h, ev, apc, ctx, iosb, code, in, in_len, out, out_len);
     err = GetLastError();
-    record("NtDeviceIoControlFile", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, st >= 0 ? 1 : 0, (DWORD)st,
-           iosb ? iosb->Information : 0);
+    t1 = GetTickCount();
+    n = record("NtDeviceIoControlFile", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, st >= 0 ? 1 : 0, (DWORD)st,
+               iosb ? iosb->Information : 0);
+    if (full) {
+        capture_record(n, "NtDeviceIoControlFile", h, code, is_sec_handle(h), full_before, full_got, in, in_len, out, out_len,
+                       st >= 0 ? 1 : 0, (DWORD)st, iosb ? iosb->Information : 0, t0, t1);
+        if (full_before) HeapFree(GetProcessHeap(), 0, full_before);
+    }
     SetLastError(err);
     return st;
 }
@@ -577,6 +748,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         InitializeCriticalSection(&log_lock);
         InitializeCriticalSection(&handle_lock);
         setup_log_path(inst);
+        setup_capture(inst);
         /* Hook the program's own import table now, before its first
          * instruction runs, so early requests are not missed. Walking one
          * module's import table does not take the loader lock. The
@@ -588,6 +760,12 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
             char line[200];
             snprintf(line, sizeof line, "landisc-sdc %s started, %ld import slots hooked in the program, pointer size %u. Results are never changed.",
                      SDC_VERSION, (long)hooks_installed, (unsigned)sizeof(void *));
+            log_line(line);
+        }
+        if (capture_full) {
+            char line[MAX_PATH + 120];
+            snprintf(line, sizeof line, "landisc-sdc %s full-buffer capture ON (private folder %s). Results are never changed.",
+                     SDC_VERSION, capture_dir);
             log_line(line);
         }
         /* Registry and module-list checks run outside the loader lock. */

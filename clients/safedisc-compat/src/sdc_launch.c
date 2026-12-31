@@ -1,7 +1,7 @@
 /*
  * LanDisc SafeDisc compatibility shim (EXPERIMENTAL) - launcher.
  *
- *   landisc-sdc-launch.exe [--yes] [--observe-anyway] <game.exe> [args...]
+ *   landisc-sdc-launch.exe [--yes] [--observe-anyway] [--capture-full [dir]] <game.exe> [args...]
  *   landisc-sdc-launch.exe --status
  *
  * Starts one game with the observer DLL loaded into it, after asking the
@@ -10,7 +10,14 @@
  * Deleting this folder removes everything.
  *
  * If SafeDiscShim is installed, the launcher stays out of the way and starts
- * the game without the observer, unless --observe-anyway is given.
+ * the game without the observer, unless the explicit observe-only override
+ * --observe-anyway is given. The override only records; results are never
+ * changed.
+ *
+ * --capture-full [dir] also saves the complete input and output buffers of
+ * each recorded secdrv request to a private local folder (default: a
+ * "landisc-sdc-private-captures" folder next to the launcher). Off by
+ * default.
  *
  * MIT License. Copyright (c) 2026 CraZyP Industries LLC.
  */
@@ -22,7 +29,7 @@
 
 #include "sdc_policy.h"
 
-#define SDC_VERSION "0.0.2-experimental"
+#define SDC_VERSION "0.0.3-experimental"
 
 static int uninstall_has_safediscshim(HKEY root, REGSAM extra)
 {
@@ -108,10 +115,14 @@ static void usage(void)
     printf("EXPERIMENTAL. It records what a game asks the SafeDisc driver for.\n");
     printf("It does not answer those requests, so it does not make a game start yet.\n\n");
     printf("Usage:\n");
-    printf("  landisc-sdc-launch.exe [--yes] [--observe-anyway] <game.exe> [args...]\n");
+    printf("  landisc-sdc-launch.exe [--yes] [--observe-anyway] [--capture-full [dir]] <game.exe> [args...]\n");
     printf("  landisc-sdc-launch.exe --status\n\n");
     printf("  --yes             skip the consent question (for scripts)\n");
-    printf("  --observe-anyway  observe even if SafeDiscShim is installed\n");
+    printf("  --observe-anyway  observe-only override: load the observer even if\n");
+    printf("                    SafeDiscShim is installed. It only records and never\n");
+    printf("                    changes a result.\n");
+    printf("  --capture-full    also save complete request and reply buffers to a\n");
+    printf("                    private local folder (optional absolute path dir)\n");
     printf("  --status          report whether SafeDiscShim is installed\n");
 }
 
@@ -157,7 +168,9 @@ static int inject(HANDLE proc, const wchar_t *dll)
 
 int wmain(int argc, wchar_t **argv)
 {
-    int i = 1, yes = 0, anyway = 0, status_only = 0;
+    int i = 1, yes = 0, anyway = 0, status_only = 0, capture = 0;
+    const wchar_t *capture_dir_arg = NULL;
+    wchar_t capture_dir[MAX_PATH];
     const wchar_t *game;
     wchar_t dir[MAX_PATH], dll[MAX_PATH], cmdline[32768];
     wchar_t game_full[MAX_PATH];
@@ -171,6 +184,14 @@ int wmain(int argc, wchar_t **argv)
     for (; i < argc; i++) {
         if (wcscmp(argv[i], L"--yes") == 0) yes = 1;
         else if (wcscmp(argv[i], L"--observe-anyway") == 0) anyway = 1;
+        else if (wcscmp(argv[i], L"--capture-full") == 0) {
+            capture = 1;
+            /* An optional folder follows, if it is not another option and
+             * not the last argument (which is the game). */
+            if (i + 2 < argc && argv[i + 1][0] != L'-' &&
+                (wcschr(argv[i + 1], L'\\') || wcschr(argv[i + 1], L':')))
+                capture_dir_arg = argv[++i];
+        }
         else if (wcscmp(argv[i], L"--status") == 0) status_only = 1;
         else if (wcscmp(argv[i], L"--help") == 0 || wcscmp(argv[i], L"/?") == 0) { usage(); return 0; }
         else break;
@@ -237,6 +258,20 @@ int wmain(int argc, wchar_t **argv)
     if (!yes && !ask_consent(game_full)) { printf("Cancelled. Nothing was started or changed.\n"); return 3; }
 
     if (anyway) SetEnvironmentVariableW(L"LANDISC_SDC_OBSERVE_ANYWAY", L"1");
+
+    if (capture) {
+        if (capture_dir_arg) {
+            if (!GetFullPathNameW(capture_dir_arg, MAX_PATH, capture_dir, NULL)) capture_dir[0] = 0;
+        } else {
+            swprintf(capture_dir, MAX_PATH, L"%lslandisc-sdc-private-captures", dir);
+        }
+        SetEnvironmentVariableW(L"LANDISC_SDC_FULL_CAPTURE", L"1");
+        if (capture_dir[0]) SetEnvironmentVariableW(L"LANDISC_SDC_CAPTURE_DIR", capture_dir);
+        wprintf(L"Full-buffer capture on. Private folder: %ls\n", capture_dir);
+    } else {
+        /* Make sure a setting inherited from the parent cannot turn it on. */
+        SetEnvironmentVariableW(L"LANDISC_SDC_FULL_CAPTURE", NULL);
+    }
 
     if (!CreateProcessW(game_full, cmdline, NULL, NULL, FALSE, CREATE_SUSPENDED, NULL, NULL, &si, &pi)) {
         fprintf(stderr, "Could not start the game (error %lu).\n", (unsigned long)GetLastError());

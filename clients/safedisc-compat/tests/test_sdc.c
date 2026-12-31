@@ -7,6 +7,7 @@
 #include <string.h>
 #include "sdc_protocol.h"
 #include "sdc_policy.h"
+#include "sdc_capture.h"
 
 static int failures = 0, checks = 0;
 #define CHECK(cond) do { checks++; if (!(cond)) { failures++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -133,12 +134,81 @@ static void test_policy(void)
     CHECK(strcmp(sdc_mode_name(SDC_MODE_PASSIVE), "passive") == 0);
 }
 
+
+static void test_capture(void)
+{
+    unsigned char buf[2000];
+    static char hex[2 * 2000 + 8];
+    size_t i, n;
+
+    /* Off unless the value is exactly "1". */
+    CHECK(sdc_capture_enabled_value(NULL) == 0);
+    CHECK(sdc_capture_enabled_value("") == 0);
+    CHECK(sdc_capture_enabled_value("0") == 0);
+    CHECK(sdc_capture_enabled_value("true") == 0);
+    CHECK(sdc_capture_enabled_value("1 ") == 0);
+    CHECK(sdc_capture_enabled_value("01") == 0);
+    CHECK(sdc_capture_enabled_value("1") == 1);
+
+    /* Full length up to the cap. */
+    CHECK(sdc_capture_len(0) == 0);
+    CHECK(sdc_capture_len(1300) == 1300);
+    CHECK(sdc_capture_len(1552) == 1552);
+    CHECK(sdc_capture_len(SDC_CAPTURE_MAX) == SDC_CAPTURE_MAX);
+    CHECK(sdc_capture_len(SDC_CAPTURE_MAX + 1) == SDC_CAPTURE_MAX);
+    CHECK(sdc_capture_truncated(1552) == 0);
+    CHECK(sdc_capture_truncated(SDC_CAPTURE_MAX + 1) == 1);
+
+    /* Hex of a whole 1,552-byte buffer, not just the first 64 bytes. */
+    for (i = 0; i < sizeof buf; i++) buf[i] = (unsigned char)(i * 7 + 3);
+    n = sdc_hex_encode(hex, sizeof hex, buf, 1552);
+    CHECK(n == 2 * 1552);
+    CHECK(strlen(hex) == 2 * 1552);
+    CHECK(hex[0] == '0' && hex[1] == '3');
+    {
+        int ok = 1;
+        for (i = 0; i < 1552; i++) {
+            char pair[3];
+            snprintf(pair, sizeof pair, "%02x", buf[i]);
+            if (hex[2 * i] != pair[0] || hex[2 * i + 1] != pair[1]) ok = 0;
+        }
+        CHECK(ok);
+    }
+    n = sdc_hex_encode(hex, sizeof hex, buf, 1300);
+    CHECK(n == 2600);
+
+    /* Empty and missing buffers. */
+    CHECK(sdc_hex_encode(hex, sizeof hex, NULL, 10) == 1 && strcmp(hex, "-") == 0);
+    CHECK(sdc_hex_encode(hex, sizeof hex, buf, 0) == 1 && strcmp(hex, "-") == 0);
+
+    /* A too-small destination never overflows and stays NUL-terminated. */
+    {
+        char small[8];
+        memset(small, 'X', sizeof small);
+        n = sdc_hex_encode(small, 7, buf, 100);
+        CHECK(n == 6);
+        CHECK(small[6] == 0);
+        CHECK(small[7] == 'X');
+    }
+
+    /* Private folder must be an absolute local path. */
+    CHECK(sdc_capture_dir_ok("C:\\\\Users\\\\Public\\\\caps") == 1);
+    CHECK(sdc_capture_dir_ok("d:/caps") == 1);
+    CHECK(sdc_capture_dir_ok(NULL) == 0);
+    CHECK(sdc_capture_dir_ok("") == 0);
+    CHECK(sdc_capture_dir_ok("caps") == 0);
+    CHECK(sdc_capture_dir_ok(".\\\\caps") == 0);
+    CHECK(sdc_capture_dir_ok("\\\\server\\\\share") == 0);
+    CHECK(sdc_capture_dir_ok("C:caps") == 0);
+}
+
 int main(void)
 {
     test_ioctl_decode();
     test_classify();
     test_observed_game_ioctl();
     test_policy();
+    test_capture();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

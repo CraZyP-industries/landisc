@@ -39,6 +39,8 @@ No Microsoft or Macrovision binaries were downloaded, inspected or added.
 | 10 | Black-box runs of our own test programs (`tools/sdc_blackbox.c`, `sdc_observe2.c`, `sdc_observe3.c`, `sdc_probe.c`) against the secdrv.sys that ships with Windows XP SP3, on a test VM, Dec 30, 2026 | Device name `\\.\SecDrv` -> `\Device\Secdrv`. 64-byte buffers. Success and error 31 behaviour. The 0x96 reply block. The 0x97 change controlled by the DWORD at offset 12. Input buffer also receives the reply. Details in `docs/safedisc-compat.md`. User mode only; no disassembly. |
 | 11 | Observer 0.0.2 recording the unmodified Tiberian Sun (SafeDisc 1.11) on Windows XP SP3, twice with the disc inserted and once ejected, Dec 30, 2026 | The game used IOCTL `0xEF002407`; no `0xCA002813` request was recorded. Buffer sizes, sequence and the first 64 bytes are in `docs/safedisc-compat.md`. Only runtime logs; no disassembly. |
 
+| 12 | Full-buffer capture runs of our own test program `captest.exe` (kept outside the repo) under Wine 10.0 on Linux, and the Tiberian Sun runs on the Windows 11 test VM, Dec 31, 2026 | Checked that full capture is off by default, writes complete 1,300-byte and 1,552-byte buffers when turned on, and does not change results. Game results are in `docs/safedisc-compat.md`. Only runtime logs and Windows error reports; no disassembly. |
+
 ## Not used, on purpose
 
 - A 2022 technical paper on reverse engineering SafeDisc 1.06-1.11 (linked from GBAtemp) was downloaded to see whether it describes the driver interface. Its stated goal is removing the protection and dumping decrypted code, so it was not used as a source for anything here.

@@ -100,7 +100,7 @@ func TestCHDv5UncompressedCDAndDVD(t *testing.T) {
 	}
 	// Track 2 starts at logical LBA 3, which maps to CHD frame 4 (because of 4-frame padding!).
 	sec, audio, ok = d.RawSector(3)
-	if !ok || !audio || sec[0] != 0xc0 {
+	if !ok || !audio || sec[0] != 0 || sec[1] != 0xc0 {
 		t.Fatalf("chd cd track 2 mismatch ok=%v audio=%v b0=%x", ok, audio, sec[0])
 	}
 	if sub := d.Subchannel(0); len(sub) != subSize {

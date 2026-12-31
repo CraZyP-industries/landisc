@@ -21,3 +21,16 @@ Whenever the installer is distributed, the same directory and the server's /clie
 - NOTICE.txt: author credit, source version and checksums.
 
 See [docs/safediscshim.md](docs/safediscshim.md) for download and setup details.
+
+## CHD decompression libraries
+
+The MAME CHD reader uses the following pure Go libraries and their dependencies. Each retains its own license.
+
+| Library | Use | License |
+|---|---|---|
+| [github.com/klauspost/compress](https://github.com/klauspost/compress) | Zstandard | BSD-3-Clause (bundled xxhash: MIT; bundled Snappy reference: BSD) |
+| [github.com/ulikunitz/xz](https://github.com/ulikunitz/xz) | LZMA | BSD-3-Clause |
+| [github.com/mewkiz/flac](https://github.com/mewkiz/flac) | FLAC | Unlicense |
+| [github.com/icza/bitio](https://github.com/icza/bitio) | FLAC dependency | Apache-2.0 |
+| [github.com/mewkiz/pkg](https://github.com/mewkiz/pkg) | FLAC dependency | Unlicense |
+| [github.com/mewpkg/term](https://github.com/mewpkg/term) | FLAC dependency | Unlicense |

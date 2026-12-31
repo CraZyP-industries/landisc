@@ -616,7 +616,7 @@ func (d *Disc) RawSector(lba int64) (sec []byte, audio bool, ok bool) {
 		if d.chd.isDVD || len(unit) == 2048 {
 			return expandSector(storeUser2048, unit[:2048], dlba, false), false, true
 		}
-		return unit[:rawSector], tm.audio, true
+		return d.chd.exposeSector(tm, unit, dlba), tm.audio, true
 	}
 	s, off, found := d.locate(lba + d.base)
 	if !found {
@@ -658,13 +658,16 @@ func (d *Disc) audioAt(dlba int64) bool {
 func (d *Disc) Subchannel(lba int64) []byte {
 	dlba := lba + d.base
 	if d.chd != nil && !d.chd.isDVD && d.chd.unitBytes == chdCDFrame {
-		_, frameIdx, found := d.chd.locateFrame(dlba)
+		tm, frameIdx, found := d.chd.locateFrame(dlba)
 		if !found {
 			return nil
 		}
 		unit, err := d.chd.readUnit(frameIdx)
 		if err != nil || len(unit) < chdCDFrame {
 			return nil
+		}
+		if tm.subType == "RW" {
+			return unit[rawSector:chdCDFrame]
 		}
 		return unpackSub(unit[rawSector:chdCDFrame])
 	}

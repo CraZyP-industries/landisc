@@ -340,6 +340,8 @@ func runServe(args []string) error {
 		is := &iscsi.Server{
 			Listen: cfg.ISCSI.Listen, TargetIQN: cfg.ISCSI.TargetIQN, EjectDelay: cfg.ISCSI.EjectDelay, Advertise: cfg.ISCSI.Advertise, Log: log,
 			ReproduceReadErrors: cfg.ISCSI.ReproduceReadErrors, ReadErrorsOff: cfg.ISCSI.ReadErrorsOff,
+			Vendor: cfg.ISCSI.Vendor, Product: cfg.ISCSI.Product, Revision: cfg.ISCSI.Revision,
+			Profile: cfg.ISCSI.Profile, ProfileOverrides: cfg.ISCSI.ProfileOverrides,
 			Slots: func() []iscsi.Slot {
 				var out []iscsi.Slot
 				for _, st := range m.Slots() {

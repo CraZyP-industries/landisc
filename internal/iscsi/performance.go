@@ -9,22 +9,43 @@ const (
 
 // Nominal read speeds in units of 1000 bytes/second, as GET PERFORMANCE
 // reports them. On CD media MMC counts 2352-byte sectors, so 1x is
-// 150 * 2352 = 176.4 kB/s; on DVD media 1x is 1385 kB/s.
+// 150 * 2352 = 176.4 kB/s; on DVD 1x is 1385 kB/s; on BD 1x is 4496 kB/s;
+// on HD DVD 1x is 4569 kB/s.
 const (
-	perfCDSpeed  = 48 * 150 * 2352 / 1000 // 48x CD: 8467
-	perfDVDSpeed = 16 * 1385              // 16x DVD: 22160
+	perfCDSpeed    = 48 * 150 * 2352 / 1000 // 48x CD: 8467
+	perfDVDSpeed   = 16 * 1385              // 16x DVD: 22160
+	perfBDSpeed    = 6 * 4496               // 6x BD: 26976
+	perfHDDVDSpeed = 4 * 4569               // 4x HD DVD: 18276
 )
 
+func (cn *conn) nominalSpeedKB() uint32 {
+	switch cn.activeProfile() {
+	case ProfileDVD:
+		return perfDVDSpeed
+	case ProfileBD:
+		return perfBDSpeed
+	case ProfileHDDVD:
+		return perfHDDVDSpeed
+	default:
+		return perfCDSpeed
+	}
+}
+
+// handleSetCDSpeed answers SET CD SPEED (0xBB, MMC-3/MMC-5).
+// Accepts the requested read speed in kB/s (0xFFFF = maximum nominal speed)
+// and stores it so MODE SENSE Page 0x2A reports the selected speed.
+func (cn *conn) handleSetCDSpeed(itt uint32, h, cdb []byte) error {
+	req := binary.BigEndian.Uint16(cdb[2:4])
+	maxSpd := uint16(min(cn.nominalSpeedKB(), 0xfffe))
+	if req == 0xffff || req == 0 || req > maxSpd {
+		cn.readSpeedKB = maxSpd
+	} else {
+		cn.readSpeedKB = req
+	}
+	return cn.good(itt, h)
+}
+
 // handleGetPerformance answers GET PERFORMANCE (0xAC).
-//
-// Type 00h (performance) returns the 8-byte performance header and, for
-// nominal performance, one descriptor covering the whole medium with a fixed
-// speed at both ends (MMC-4 tables 118 to 120). A drive with no performance
-// exceptions returns only the header when exceptions are requested.
-// Other Type values (01h unusable area, 02h defect status, 03h write speed)
-// describe writable media, so a read-only drive answers CHECK CONDITION /
-// ILLEGAL REQUEST / INVALID FIELD IN CDB, as MMC-4 section 5.8.3 requires
-// for unusable area data on non-writable media.
 func (cn *conn) handleGetPerformance(itt uint32, h, cdb []byte) error {
 	if cdb[10] != perfTypePerformance {
 		return cn.check(itt, h, 0x05, 0x24, 0x00)
@@ -38,21 +59,16 @@ func (cn *conn) handleGetPerformance(itt uint32, h, cdb []byte) error {
 	maxDesc := int(binary.BigEndian.Uint16(cdb[8:10]))
 	start := int64(binary.BigEndian.Uint32(cdb[2:6]))
 
-	blocks := int64(cn.mediumBlocks())
-	speed := uint32(perfCDSpeed)
-	if cn.isDVD() {
-		speed = perfDVDSpeed
-	}
+	blocks := int64(cn.mediumBlocks64())
+	speed := cn.nominalSpeedKB()
 	end := blocks - 1
 	if end < 0 {
 		end = 0
 	}
 
-	// Descriptors that would be returned if the descriptor limit allowed.
 	available := 0
 	if except != 0x02 {
 		available = 1
-		// The Starting LBA is only meaningful for the entire performance list.
 		if except == 0x01 && start > end {
 			available = 0
 		}

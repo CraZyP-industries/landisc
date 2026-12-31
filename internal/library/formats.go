@@ -72,6 +72,7 @@ var registry = func() []FormatInfo {
 		fi(".chd", "chd", "MAME Compressed Hunks of Data (CD/DVD/hard disk)", MediaOptical, false, pcAll...),
 		fi(".mdf", "mdf", "Alcohol 120% media image", MediaOptical, false, pcAll...),
 		fi(".mds", "mds", "Alcohol 120% descriptor", MediaOptical, false, pcAll...),
+		fi(".mdx", "mdx", "DAEMON Tools Media Data eXtended image", MediaOptical, false, pcAll...),
 		fi(".b6i", "b6i", "BlindWrite 6 media image", MediaOptical, false, pcAll...),
 		fi(".b6t", "b6t", "BlindWrite 6 descriptor", MediaOptical, false, pcAll...),
 		fi(".b5i", "b5i", "BlindWrite 5 media image", MediaOptical, false, pcAll...),
@@ -79,6 +80,8 @@ var registry = func() []FormatInfo {
 		fi(".nrg", "nrg", "Nero Burning ROM image", MediaOptical, false, pcAll...),
 		fi(".ccd", "ccd", "CloneCD descriptor", MediaOptical, false, pcAll...),
 		fi(".cdi", "cdi", "DiscJuggler image", MediaOptical, false, pcAll...),
+		fi(".toc", "cdrdao-toc", "cdrdao TOC descriptor", MediaOptical, false, pcAll...),
+		fi(".ecm", "ecm", "Error Code Modeler optical image", MediaOptical, false, pcAll...),
 		fi(".toast", "toast", "Roxio Toast optical image", MediaOptical, false, "classic-mac", "dos", "win9x"),
 		fi(".cdr", "cdr", "Classic Mac / DiscJuggler / raw optical image", MediaOptical, false, "classic-mac", "dos", "win9x"),
 		fi(".dmg", "dmg", "Apple UDIF disk image", MediaOptical, false, "classic-mac", "macos"),
@@ -168,7 +171,7 @@ var registry = func() []FormatInfo {
 	}
 	for i := range r {
 		switch r[i].Extension {
-		case ".cue", ".mds", ".ccd", ".b6t", ".b5t":
+		case ".cue", ".mds", ".ccd", ".b6t", ".b5t", ".toc":
 			r[i].Descriptor = true
 		}
 	}

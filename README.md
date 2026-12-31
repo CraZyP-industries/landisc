@@ -126,8 +126,10 @@ LanDisc also indexes floppy, nibble, flux and hard-disk images from Apple II, Cl
 |---|---|---|
 | ISO 9660, Joliet, Rock Ridge | `.iso`, `.img` | PC view uses Joliet, then Rock Ridge, then plain ISO 9660 names |
 | UDF (ISO/IEC 13346 / OSTA UDF) | `.iso` | UDF-only DVD/CD images. On ISO 9660 + UDF bridge discs the ISO 9660/Joliet tree is used for the PC view |
-| BIN/CUE | `.cue` + `.bin` | MODE1/2048, MODE1/2352, MODE2/2352 (Form 1), MODE2/2336. Multi-track data+audio discs use the first data track. Multi-FILE sheets are supported. A `.bin` referenced by a `.cue` is not listed twice; a standalone `.bin` is indexed on its own |
+| BIN/CUE | `.cue` + `.bin` | MODE1/2048, MODE1/2352, MODE2/2352 (Form 1), MODE2/2336. Multi-track data+audio discs use the first data track for the file views; over iSCSI the audio tracks are kept (see [docs/cd-audio.md](docs/cd-audio.md)). Audio-only CDs can be loaded for iSCSI. Multi-FILE sheets are supported. A `.bin` referenced by a `.cue` is not listed twice; a standalone `.bin` is indexed on its own |
 | Classic Mac HFS / HFS+ / HFSX | `.iso`, `.img`, `.toast`, `.bin/.cue` | Mac/PC hybrid discs (Apple Partition Map + HFS) give a PC view from ISO 9660 and a Mac view from HFS |
+| Alcohol 120% MDS/MDF | `.mds` + `.mdf` | Sessions, tracks, pregaps and subchannel come from the `.mds` descriptor. 2352-byte and 2448-byte sectors are read as stored; 2048, 2336 and 2324-byte sectors are rebuilt into raw sectors. See [docs/protected-discs.md](docs/protected-discs.md) |
+| CloneCD | `.ccd` + `.img` (+ `.sub`) | Raw sectors, the recorded table of contents and subchannel data |
 
 Each loaded slot gets two views under the data directory:
 
@@ -206,7 +208,13 @@ See [examples/landisc.yaml](examples/landisc.yaml). Environment variables overri
 ```sh
 go test -race ./...
 go build ./cmd/landiscd
+go build ./cmd/landisc-rip   # rip a physical disc to an image, see docs/disc-rip.md
 ```
+
+## CD audio and ripping discs
+
+- **CD audio:** mixed-mode and audio CDs keep their audio tracks over iSCSI, and PLAY AUDIO, PAUSE/RESUME and STOP are emulated as play status without sound. See [docs/cd-audio.md](docs/cd-audio.md).
+- **Disc-to-image tool:** `landisc-rip` copies a disc in a local drive to BIN/CUE with raw sectors and subchannel, and keeps unreadable sectors unreadable. It refuses CSS/AACS-encrypted discs. See [docs/disc-rip.md](docs/disc-rip.md).
 
 ## Optional SafeDiscShim for Windows 10 and 11
 

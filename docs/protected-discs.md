@@ -73,11 +73,15 @@ DxDiag reported Windows' generic VGA driver and said that DirectDraw and Direct3
 
 Command & Conquer: Tiberian Sun (SafeDisc 1.11) was run again on Windows XP SP3 with the subchannel changes from #32. With the disc inserted, 2 of 2 launches reached the title screen. With the disc ejected, the game refused to start. A scan found exactly the same 801 bad sectors. Gameplay was not tested.
 
-Not tested yet: gameplay from the LanDisc drive on Windows, Windows 10/11, DVDs, later SafeDisc versions, SecuROM and other schemes. The CloneCD test used a CCD/IMG/SUB set assembled from a raw disc dump, not a dump made by CloneCD itself. Only synthetic Alcohol images have been tested.
+### Windows 11 game test with SafeDiscShim
+
+The same Tiberian Sun disc was tested on Windows 11 with SafeDiscShim 0.9.0. The first launch with the disc inserted reached the title screen and then crashed in `drvmgt.dll`. With the disc ejected, the game asked for the correct CD-ROM. After reloading the disc, the game crashed at startup, and one retry also crashed. See [Windows 11 game test](safediscshim.md#windows-11-game-test) for details.
+
+Not tested yet: gameplay from the LanDisc drive on Windows, Windows 10, DVDs, later SafeDisc versions, SecuROM and other schemes. The CloneCD test used a CCD/IMG/SUB set assembled from a raw disc dump, not a dump made by CloneCD itself. Only synthetic Alcohol images have been tested.
 
 ## Protection schemes
 
-Only the SafeDisc 1.11 disc check in Command & Conquer: Tiberian Sun on Windows XP has been tested with a game. "Should work" below is an inference from the stored data and the drive standard, not a test result. Use a raw image of an original disc you own. Other editions of the same game may use different protection.
+Only the SafeDisc 1.11 disc check in Command & Conquer: Tiberian Sun has been tested with a game, on Windows XP and, with the crashes described above, on Windows 11. "Should work" below is an inference from the stored data and the drive standard, not a test result. Use a raw image of an original disc you own. Other editions of the same game may use different protection.
 
 | Scheme | Status | Suggested game and source of its protection |
 |---|---|---|

@@ -11,7 +11,7 @@ LanDisc's own code is licensed under the [MIT License](LICENSE). Separate third-
 
 LanDisc distributes the unmodified SafeDiscShim installer as a separate program. No SafeDiscShim code is included in LanDisc's MIT-licensed source code. The installer is downloaded during the Docker build, or manually for a standalone server, and is not committed to Git.
 
-SafeDiscShim lets SafeDisc games start on Windows versions that no longer load the old secdrv.sys driver. Games still check for their original disc. It is a pre-release, and LanDisc has not tested it with a real game. Antivirus programs may flag it. Plain ISO images served by LanDisc do not pass the SafeDisc disc check yet. SafeDiscShim is provided without warranty.
+SafeDiscShim lets SafeDisc games start on Windows versions that no longer load the old secdrv.sys driver. Games still check for their original disc. It is a pre-release; see [SafeDiscShim](docs/safediscshim.md#windows-11-game-test) for the Windows 11 game test results. Antivirus programs may flag it. Plain ISO images served by LanDisc do not pass the SafeDisc disc check yet. SafeDiscShim is provided without warranty.
 
 Whenever the installer is distributed, the same directory and the server's /clients/ page also provide:
 

@@ -102,7 +102,49 @@ For file-share access without a CD-ROM driver, start the optional Netatalk sidec
 
 ## Modern macOS
 
-Connect with Finder to the SMB share or the AFP sidecar. Resource forks are stored as AppleDouble sidecars.
+Tested live on macOS 15.8.5 (Intel, Build 24H350) against LanDisc 0.5.0.
+
+### SMB (recommended for live slot browsing)
+
+Connect in Finder to `smb://<host>/<slot>` or from Terminal:
+
+```bash
+mkdir -p /tmp/landisc-disc1
+mount_smbfs -N "//guest@<host>/disc1" /tmp/landisc-disc1
+```
+
+- **How it appears:** a read-only SMB 3.1.1 network **disk volume** (`SMB_SHARE_TYPE: DISK`), not an optical CD-ROM device (`diskutil info` does not expose a block device).
+- **Verified:** files on both `disc-a.iso` and `disc-b.iso` mounted without a password and matched source SHA-256 checksums. Resource forks on Mac views are stored as AppleDouble (`._*`) sidecars.
+- **Swap and eject limits:** macOS's `smbfs` client briefly caches directory listings and file contents across a server-side swap or eject. Immediately after swapping `disc-a.iso` to `disc-b.iso`, `ls` and reads of an unchanged filename can still return the previous disc's cached content while newly added filenames open immediately with matching hashes; after an eject, `EMPTY.TXT` opens immediately even before the directory listing refreshes. Refresh Finder or remount the share to clear stale entries.
+
+### LanDisc Menu Bar App and `hdiutil attach`
+
+The repository includes a SwiftUI `MenuBarExtra` controller for macOS 13+ in [clients/macos](../clients/macos) (sharing `LanDiscKit` with the iOS app; all 24 `LanDiscKit` tests pass on macOS 15.8.5 / Swift 6.2.4). Each slot offers two ways to open media:
+
+- **Open slot share in Finder:** opens `smb://<host>/<slot>` (live network volume, as above).
+- **Attach disc image:** downloads the slot's raw image from `/images/<path>` (requires raw image downloads enabled on the server) and attaches it locally with `hdiutil attach`.
+  - Pure ISO 9660/Joliet images mount via `cd9660` as a read-only removable **Disk Image** volume (`Protocol: Disk Image`, `File System Personality: ISO Joliet`).
+  - Hybrid HFS/ISO images mount their `Apple_HFS` partition as a read-only removable Disk Image volume.
+  - Because `hdiutil attach` works on a downloaded local copy, it does not present a live network CD-ROM drive and does not follow server-side hot-swaps automatically.
+
+### AFP sidecar (deprecated on modern macOS)
+
+On macOS 15.8.5, `mount_afp` prints Apple's *AFP Network Disk Obsoletion Warning* ("AFP client is deprecated in the current version and will be removed in a future version of macOS"), and guest mounts against the `landisc-afp` Netatalk sidecar (`uams_guest.so`, `afp://guest:@<host>/landisc%20mac`) fail with `AFPMountURL returned error 2, errno is 13` (`EACCES`). Use SMB on modern macOS and reserve the AFP sidecar for Classic Mac OS (System 7 through Mac OS 9) and older Mac OS X clients.
+
+### iSCSI CD-ROM (not supported natively)
+
+macOS has **no built-in iSCSI initiator**, so modern macOS cannot natively attach LanDisc's iSCSI MMC CD-ROM targets (`iqn.2026-12.productions.crazyp.landisc:disc1`).
+
+Third-party macOS iSCSI initiators exist, but none are free, maintained, and kernel-extension-free on current macOS:
+
+| Initiator | License / cost | Notes |
+|---|---|---|
+| ATTO Xtend SAN | Commercial (paid) | Maintained macOS DriverKit/system extension for Intel and Apple Silicon; primarily targets block disks rather than MMC optical drives. |
+| Studio Network Solutions globalSAN | Commercial (paid) | Historically kext-based; verify current macOS compatibility before purchasing. |
+| KernSafe iSCSI Initiator X | Commercial (paid) | Commercial third-party initiator. |
+| `iscsi-osx` / `iSCSIInitiator` | Open source (free) | Archived/unmaintained kernel extension; requires lowering SIP and does not work reliably on modern macOS. |
+
+For modern macOS, use SMB (or `LanDiscMenu` with `hdiutil attach` when you need a local ISO/HFS disk image mount).
 
 ## iSCSI
 

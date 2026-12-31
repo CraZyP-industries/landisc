@@ -127,6 +127,29 @@ The disc was the raw BIN/CUE image of the Command & Conquer: Tiberian Sun GDI di
 | Read the disc | 436 of 436 files matched the server's SHA-256; no read errors |
 | Reboot | `F:` labelled `TS1` came back on its own through the persistent logon; 436 of 436 files matched again |
 
-The server log repeats `iscsi unsupported scsi opcode` for opcode `0xac` (GET PERFORMANCE) while Windows uses the drive. The drive still mounted, read every file correctly and returned after the reboot, so this looks harmless, but Windows' reaction to the unsupported command was not examined further.
+The server log repeats `iscsi unsupported scsi opcode` for opcode `0xac` (GET PERFORMANCE) while Windows uses the drive. The drive still mounted, read every file correctly and returned after the reboot, so this looks harmless, but Windows' reaction to the unsupported command was not examined further. Later versions answer GET PERFORMANCE, so this message no longer appears.
+
+This test used a VM on the same machine as the server, over a virtual NAT network. It does not measure performance over a real network.
+
+## Windows 10
+
+Status: **live tested on Windows 10 Enterprise Evaluation** (version 22H2, build 19045) in a VMware Fusion VM, with LanDisc 0.5.0 in Docker on the same Intel Mac. The VM used NAT, so it reached the host through the host's NAT address, and the server's published iSCSI port was not 3260.
+
+Windows 10 includes the Microsoft iSCSI Initiator, so nothing extra was installed. The `MSiSCSI` service was stopped and set to Manual before the test. It was started and set to Automatic for the test.
+
+The setup steps are the same as for [Windows 11](#windows-11): set `iscsi.enabled`, publish the iSCSI port, set `iscsi.advertise` to the address and port the VM should use, add the portal, and log on to a slot. `iscsi.advertise` was already set to the host's NAT address and the published port from the Windows 11 test, and it was left unchanged.
+
+### Windows 10 results
+
+The disc was the raw BIN/CUE image of the Command & Conquer: Tiberian Sun GDI disc. Another test was using `disc1` and ejecting and reloading it, so the same image was loaded into the empty slot `disc2` for this test. Windows logged on to both slots.
+
+| Check | Result |
+|---|---|
+| Built-in initiator | `iscsicli` version 10.0, build 19045. MSiSCSI running |
+| Discovery | Found `disc1` to `disc8` and `install` |
+| Persistent logon | Saved with the advertised address and published port. The saved logon did not open a session by itself at first; an explicit `iscsicli LoginTarget` connected |
+| Log on | New CD-ROM drives `F:` (`disc1`) and `G:` (`disc2`), both label `TS1`, "LanDisc Virtual CD-ROM" |
+| Read the disc | On `G:`, 436 of 436 files matched the server's SHA-256; no read errors |
+| Reboot | Both persistent sessions reconnected by themselves. `F:` and `G:` were labelled `TS1` again. On `G:`, 436 of 436 files matched again; no read errors |
 
 This test used a VM on the same machine as the server, over a virtual NAT network. It does not measure performance over a real network.

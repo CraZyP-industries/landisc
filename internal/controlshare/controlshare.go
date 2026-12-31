@@ -87,12 +87,27 @@ func (w *Watcher) Setup() error {
 func writeShared(p, s string) error { return writeSharedBytes(p, []byte(s)) }
 
 func writeSharedBytes(p string, b []byte) error {
+	_, err := writeSharedInfo(p, b)
+	return err
+}
+
+// writeSharedInfo publishes a file atomically and returns the metadata of the
+// file it wrote. The metadata is read before publishing, so a client that
+// immediately replaces the published file cannot change what is returned.
+func writeSharedInfo(p string, b []byte) (os.FileInfo, error) {
 	tmp := p + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o666); err != nil {
-		return err
+		return nil, err
 	}
 	_ = os.Chmod(tmp, 0o666)
-	return os.Rename(tmp, p)
+	info, err := os.Stat(tmp)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		return nil, err
+	}
+	return info, nil
 }
 
 const readme = "LanDisc control share (_LANDISC)\r\n" +
@@ -268,12 +283,16 @@ func (w *Watcher) pollCommand() {
 		results = append(results, "> "+l, res.Output)
 		w.Log.Info("control share command", "line", l, "result", res.Output)
 	}
-	w.writeResult(results)
-	_ = writeShared(p, commandHeader)
-	if st, err := os.Stat(p); err == nil {
-		w.lastSize, w.lastMod = st.Size(), st.ModTime()
-	}
+	// Resetting COMMAND.TXT tells clients that the batch is complete and the
+	// file is ready for more commands. Publish all results and status first:
+	// slot-change notifications refresh the status asynchronously.
 	w.refreshLocked()
+	w.writeResult(results)
+	if info, err := writeSharedInfo(p, []byte(commandHeader)); err == nil {
+		w.lastSize, w.lastMod = info.Size(), info.ModTime()
+	} else {
+		w.Log.Warn("control share command reset failed", "err", err)
+	}
 }
 
 func (w *Watcher) writeResult(results []string) {

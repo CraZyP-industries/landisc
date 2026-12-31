@@ -94,6 +94,11 @@ func scan(t *testing.T) map[string]Image {
 	write(t, dir, "pc/alc.mds", 1000, nil)
 	write(t, dir, "pc/alc.mdf", 1000, nil)
 	write(t, dir, "pc/lone.mdf", 1000, nil)
+	write(t, dir, "pc/bw6.b6t", 1000, []byte("BWT5 STREAM SIGN"))
+	write(t, dir, "pc/bw6.b6i", 1000, nil)
+	write(t, dir, "pc/lone.b6i", 1000, nil)
+	write(t, dir, "pc/bw5.b5t", 1000, []byte("BWT5 STREAM SIGN"))
+	write(t, dir, "pc/bw5.b5i", 1000, nil)
 	write(t, dir, "pc/clone.ccd", 100, []byte("[CloneCD]\n"))
 	write(t, dir, "pc/clone.img", 1000, nil)
 	write(t, dir, "pc/clone.sub", 1000, nil)
@@ -156,6 +161,9 @@ func TestScanFormats(t *testing.T) {
 		{"pc/standalone.bin", MediaOptical, "bin-optical", true, false},
 		{"pc/alc.mds", MediaOptical, "mds", true, false},
 		{"pc/lone.mdf", MediaOptical, "mdf", true, false},
+		{"pc/bw6.b6t", MediaOptical, "b6t", true, false},
+		{"pc/lone.b6i", MediaOptical, "b6i", true, false},
+		{"pc/bw5.b5t", MediaOptical, "b5t", true, false},
 		{"pc/clone.ccd", MediaOptical, "ccd", true, false},
 	}
 	for _, c := range cases {
@@ -174,7 +182,7 @@ func TestScanFormats(t *testing.T) {
 			t.Errorf("%s: missing format or platforms: %+v", c.path, im)
 		}
 	}
-	for _, hidden := range []string{"pc/set.bin", "pc/alc.mdf", "pc/clone.img", "pc/clone.sub", "notes.txt"} {
+	for _, hidden := range []string{"pc/set.bin", "pc/alc.mdf", "pc/bw6.b6i", "pc/bw5.b5i", "pc/clone.img", "pc/clone.sub", "notes.txt"} {
 		if _, ok := imgs[hidden]; ok {
 			t.Errorf("%s should not be indexed separately", hidden)
 		}
@@ -199,7 +207,7 @@ func TestScanFormats(t *testing.T) {
 
 func TestRegistryComplete(t *testing.T) {
 	want := []string{
-		".iso", ".bin", ".cue", ".chd", ".mdf", ".mds", ".nrg", ".ccd", ".cdi", ".toast", ".cdr", ".dmg", ".cso", ".isz",
+		".iso", ".bin", ".cue", ".chd", ".mdf", ".mds", ".b6i", ".b6t", ".b5i", ".b5t", ".nrg", ".ccd", ".cdi", ".toast", ".cdr", ".dmg", ".cso", ".isz",
 		".img", ".ima", ".vfd", ".flp", ".dsk", ".imd", ".td0", ".fdi", ".86f", ".xdf", ".dmf",
 		".nib", ".nb2", ".woz", ".do", ".po", ".2mg", ".d13", ".hdv", ".edd", ".a2r",
 		".dc42", ".image", ".smi", ".ndif", ".hfv", ".hfs",
@@ -235,7 +243,7 @@ func upper(s string) string {
 }
 
 func TestHeaderHints(t *testing.T) {
-	for ext, magic := range map[string]string{".woz": "WOZ1", ".2mg": "2IMG", ".a2r": "A2R2", ".hfe": "HXCPICFE", ".scp": "SCP", ".imd": "IMD ", ".td0": "td", ".g64": "GCR-1541", ".atx": "AT8X", ".ipf": "CAPS", ".chd": "MComprHD"} {
+	for ext, magic := range map[string]string{".woz": "WOZ1", ".2mg": "2IMG", ".a2r": "A2R2", ".hfe": "HXCPICFE", ".scp": "SCP", ".imd": "IMD ", ".td0": "td", ".g64": "GCR-1541", ".atx": "AT8X", ".ipf": "CAPS", ".chd": "MComprHD", ".b6t": "BWT5 STREAM SIGN", ".b5t": "BWT5 STREAM SIGN"} {
 		if HeaderHint(ext, []byte(magic+"xxxx")) == "" {
 			t.Errorf("%s magic %q not recognized", ext, magic)
 		}

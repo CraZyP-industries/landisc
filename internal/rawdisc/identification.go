@@ -213,8 +213,44 @@ func (d *Disc) loadIdentification() {
 		return
 	}
 	for _, s := range d.segments {
-		if s.size == rawSector+subSize {
-			scan(s.f, s.off, s.start, s.n, true)
+		if !s.hasSub() {
+			continue
+		}
+		switch s.subKind {
+		case subLinear96:
+			// Linear 96-byte PW subchannel stored inline after each sector.
+			mainSz := s.mainSize()
+			buf := make([]byte, chunk*s.size)
+			for done := int64(0); done < s.n; done += chunk {
+				n := int64(chunk)
+				if s.n-done < n {
+					n = s.n - done
+				}
+				got, _ := s.f.ReadAt(buf[:n*s.size], s.off+done*s.size)
+				for i := int64(0); (i+1)*s.size <= int64(got); i++ {
+					b := buf[i*s.size+mainSz : (i+1)*s.size]
+					accept(s.start+done+i, b[12:24])
+				}
+			}
+		case subQ16:
+			// 16-byte Q subchannel stored inline after each sector.
+			mainSz := s.mainSize()
+			buf := make([]byte, chunk*s.size)
+			for done := int64(0); done < s.n; done += chunk {
+				n := int64(chunk)
+				if s.n-done < n {
+					n = s.n - done
+				}
+				got, _ := s.f.ReadAt(buf[:n*s.size], s.off+done*s.size)
+				for i := int64(0); (i+1)*s.size <= int64(got); i++ {
+					b := buf[i*s.size+mainSz : (i+1)*s.size]
+					accept(s.start+done+i, b[:12])
+				}
+			}
+		default:
+			if s.size == rawSector+subSize {
+				scan(s.f, s.off, s.start, s.n, true)
+			}
 		}
 	}
 }
@@ -222,6 +258,9 @@ func (d *Disc) loadIdentification() {
 // loadDeclaredIdentification reads catalog numbers and ISRCs recorded in a
 // CUE sheet or CloneCD control file. Stored subchannel records take priority.
 func (d *Disc) loadDeclaredIdentification() {
+	if d.b6tMCN != "" && !d.ids.catalogFromSub && validCatalog(d.b6tMCN) {
+		d.ids.catalog = Identification{Value: d.b6tMCN}
+	}
 	ext := strings.ToLower(filepath.Ext(d.Path))
 	if ext != ".cue" && ext != ".ccd" {
 		return

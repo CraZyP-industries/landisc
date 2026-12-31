@@ -79,14 +79,14 @@ func (l *Library) Rescan() error {
 	var imgs []Image
 	root := l.root
 	referenced := map[string]bool{}
-	companions := map[string]bool{} // descriptor base paths (dir/stem, lower) with .mds/.ccd
+	companions := map[string]bool{} // descriptor base paths (dir/stem, lower) with .mds/.ccd/.b6t/.b5t
 	// First pass: find files referenced by cue sheets and descriptor companions.
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(p))
-		if ext == ".mds" || ext == ".ccd" {
+		if ext == ".mds" || ext == ".ccd" || ext == ".b6t" || ext == ".b5t" {
 			companions[strings.ToLower(strings.TrimSuffix(p, filepath.Ext(p)))] = true
 		}
 		if ext != ".cue" {
@@ -120,7 +120,7 @@ func (l *Library) Rescan() error {
 				return nil
 			}
 		}
-		if ext == ".mdf" || ext == ".img" {
+		if ext == ".mdf" || ext == ".img" || ext == ".b6i" || ext == ".b5i" {
 			if companions[strings.ToLower(strings.TrimSuffix(p, filepath.Ext(p)))] {
 				return nil
 			}

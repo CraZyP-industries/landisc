@@ -9,6 +9,7 @@ Some CD software checks that its original disc is in the drive. This is common w
 | BIN/CUE with MODE1/2352 or MODE2/2352 | Yes | Yes | Only if a matching `.sub` file is next to it | Best choice for protected CDs |
 | CloneCD `.ccd` + `.img` (+ `.sub`) | Yes | Yes | Yes, from `.sub` | The `.ccd` file is loaded as the image |
 | Alcohol 120% `.mds` + `.mdf` | Yes | Yes, when the stored sectors include sync and EDC | Yes, when the `.mdf` stores subchannel | Images that store only 2048-byte user data can be loaded, but their missing headers and EDC are rebuilt, so stored read errors are lost |
+| BlindWrite 5/6 `.b6t` + `.b6i` (and `.b5t` + `.b5i`) | Yes | Yes, when the stored sectors include sync and EDC | Yes, when the `.b6i` stores linear 96-byte PW or 16-byte Q subchannel | The `.b6t`/`.b5t` file is loaded as the image; 2048-byte cooked blocks rebuild headers and EDC |
 | Plain `.iso`, or MODE1/2048 cues | No | No | No | Only the 2048-byte user data is stored, so damaged spots and raw sector data are lost |
 
 A plain ISO can never keep the deliberately unreadable spots that some protection schemes look for. Use a raw image made from the original disc.
@@ -24,7 +25,7 @@ A plain ISO can never keep the deliberately unreadable spots that some protectio
 
 ## What the NetDrive server does with a raw image
 
-When a client reads a slot that holds a raw image, NetDrive uses the same EDC checks as iSCSI. This applies to BIN/CUE, bare BIN, CloneCD and Alcohol 120% MDS/MDF images. If any part of the requested range falls in a bad 2048-byte CD sector, the whole read fails: the NetDrive response has result code 1 and an optional text message (`read error: unreadable sector N`, where N is the CD sector), and carries no sector data. Retries of that request get the same error.
+When a client reads a slot that holds a raw image, NetDrive uses the same EDC checks as iSCSI. This applies to BIN/CUE, bare BIN, CloneCD, Alcohol 120% MDS/MDF and BlindWrite B6T/B6I (B5T/B5I) images. If any part of the requested range falls in a bad 2048-byte CD sector, the whole read fails: the NetDrive response has result code 1 and an optional text message (`read error: unreadable sector N`, where N is the CD sector), and carries no sector data. Retries of that request get the same error.
 
 Optional protocol v3 read-ahead stops before the first bad sector. The client receives the error when it reads that sector itself. Plain ISOs, floppy and disk images, and library images opened directly by file name are unchanged.
 

@@ -50,6 +50,7 @@ Other header checks: `.woz` (`WOZ1`/`WOZ2`), `.2mg` (`2IMG`), `.a2r` (`A2R2`/`A2
 
 - `.cue`: indexed as one image. The `.bin`/`.iso` files it names are not listed separately. A `.bin` without a cue sheet is listed on its own.
 - `.mds` (Alcohol 120%): indexed as one image. An `.mdf` with the same base name in the same folder is not listed separately. A standalone `.mdf` is listed.
+- `.b6t` / `.b5t` (BlindWrite 5/6): indexed as one image. A `.b6i` or `.b5i` with the same base name in the same folder is not listed separately. A standalone `.b6i` or `.b5i` is listed.
 - `.ccd` (CloneCD): indexed as one image. `.img` and `.sub` files with the same base name are not listed separately. `.sub` files are never listed on their own.
 
 ## Format matrix
@@ -62,6 +63,10 @@ Other header checks: `.woz` (`WOZ1`/`WOZ2`), `.2mg` (`2IMG`), `.a2r` (`A2R2`/`A2
 | `.chd` | `chd` | `optical` | dos, win31, win9x, windows, linux | no | MAME Compressed Hunks of Data (CD/DVD/hard disk) |
 | `.mdf` | `mdf` | `optical` | dos, win31, win9x, windows, linux | no | Alcohol 120% media image |
 | `.mds` | `mds` | `optical` | dos, win31, win9x, windows, linux | no | Alcohol 120% descriptor |
+| `.b6i` | `b6i` | `optical` | dos, win31, win9x, windows, linux | no | BlindWrite 6 media image |
+| `.b6t` | `b6t` | `optical` | dos, win31, win9x, windows, linux | no | BlindWrite 6 descriptor |
+| `.b5i` | `b5i` | `optical` | dos, win31, win9x, windows, linux | no | BlindWrite 5 media image |
+| `.b5t` | `b5t` | `optical` | dos, win31, win9x, windows, linux | no | BlindWrite 5 descriptor |
 | `.nrg` | `nrg` | `optical` | dos, win31, win9x, windows, linux | no | Nero Burning ROM image |
 | `.ccd` | `ccd` | `optical` | dos, win31, win9x, windows, linux | no | CloneCD descriptor |
 | `.cdi` | `cdi` | `optical` | dos, win31, win9x, windows, linux | no | DiscJuggler image |

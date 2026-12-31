@@ -1,6 +1,6 @@
-# Windows 2000/XP: LanDisc iSCSI CD-ROM
+# Windows 2000/XP/11: LanDisc iSCSI CD-ROM
 
-Status: **live tested on Windows XP SP3 and Windows 2000 Professional SP4** with Microsoft iSCSI Initiator 2.08 (build 3825). Both showed each LanDisc slot as a CD-ROM drive, read every file with matching SHA-256, followed a hot-swap, showed an empty drive after an eject, and read the disc again after a reload.
+Status: **live tested on Windows XP SP3 and Windows 2000 Professional SP4** with Microsoft iSCSI Initiator 2.08 (build 3825). Both showed each LanDisc slot as a CD-ROM drive, read every file with matching SHA-256, followed a hot-swap, showed an empty drive after an eject, and read the disc again after a reload. **Windows 11** was also tested with its built-in initiator; see [Windows 11](#windows-11) below.
 
 ## Rule for Windows
 
@@ -84,3 +84,49 @@ Both guests ran in QEMU with user networking, with `iscsi.advertise: "10.0.2.2:1
 | Reload disc A | `E:` label `LANDISC_A`, 41 of 41 files match | `E:` label `LANDISC_A`, 41 of 41 files match |
 
 Neither guest had trouble noticing swaps, ejects or reloads, so the UNIT ATTENTION handling, including REQUEST SENSE reporting it, needed no change. Both test discs were CD sized, so the `0x41` DVD-ROM medium type in MODE SENSE was not exercised on Windows.
+
+## Windows 11
+
+Status: **live tested on Windows 11 Enterprise Evaluation** (version 26H2, build 26300) in a VMware Fusion VM, with LanDisc 0.5.0 in Docker on the same Intel Mac. The VM used NAT, so it reached the host through the host's NAT address, and the server's published iSCSI port was not 3260.
+
+Windows 11 includes the Microsoft iSCSI Initiator, so nothing extra was installed. The `MSiSCSI` service was stopped and set to Manual before the test, and was running afterwards.
+
+1. On the LanDisc server, set `iscsi.enabled: true` and publish the iSCSI port.
+2. Because the VM reaches the server through NAT and a forwarded port, set `iscsi.advertise` to the address and port the VM should use: the host's NAT address and the published port. Without it, SendTargets returned the address the target sees inside Docker, on port 3260. The persistent logon was saved with that address, and no session was established.
+3. Load a disc into a slot, for example `disc1`.
+4. Start the initiator and add the portal, from an elevated command prompt or PowerShell:
+
+```
+iscsicli AddTargetPortal <server address> <published port>
+iscsicli ListTargets
+```
+
+`ListTargets` showed `disc1` to `disc8` and `install`.
+
+5. Log on to the slot and make the logon persistent, so it returns after a reboot:
+
+```
+iscsicli PersistentLoginTarget iqn.2026-12.productions.crazyp.landisc:disc1 T * * * * * * * * * * * * * * * 0
+```
+
+6. Open **This PC**. A new CD drive appears with the disc's label.
+
+The same portal can be added in the **iSCSI Initiator** control panel, on the **Discovery** tab, and the target logged on from the **Targets** tab.
+
+### Windows 11 results
+
+The disc was the raw BIN/CUE image of the Command & Conquer: Tiberian Sun GDI disc, loaded in `disc1`.
+
+| Check | Result |
+|---|---|
+| Built-in initiator | `iscsicli` version 10.0, build 26300. MSiSCSI running |
+| Discovery | Found `disc1` to `disc8` and `install` |
+| Before `iscsi.advertise` | Persistent logon saved with the Docker-internal address and port 3260; 0 sessions; no LanDisc drive |
+| After `iscsi.advertise` | Session connected to the advertised address and published port |
+| Log on to `disc1` | New CD-ROM drive `F:`, label `TS1`, "LanDisc Virtual CD-ROM" |
+| Read the disc | 436 of 436 files matched the server's SHA-256; no read errors |
+| Reboot | `F:` labelled `TS1` came back on its own through the persistent logon; 436 of 436 files matched again |
+
+The server log repeats `iscsi unsupported scsi opcode` for opcode `0xac` (GET PERFORMANCE) while Windows uses the drive. The drive still mounted, read every file correctly and returned after the reboot, so this looks harmless, but Windows' reaction to the unsupported command was not examined further.
+
+This test used a VM on the same machine as the server, over a virtual NAT network. It does not measure performance over a real network.

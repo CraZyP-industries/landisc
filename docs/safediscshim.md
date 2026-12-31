@@ -4,7 +4,25 @@
 
 The game still checks for its original disc. SafeDiscShim does not remove that check. **Plain ISO images served by LanDisc do not pass the SafeDisc disc check yet.**
 
-LanDisc uses **v0.9.0**, a pre-release. **LanDisc has not tested SafeDiscShim with a real game.** Antivirus programs may flag it because of the way it loads into games.
+LanDisc uses **v0.9.0**, a pre-release. **A test with Tiberian Sun on Windows 11 reached the title screen once, but the game also crashed; see [Windows 11 game test](#windows-11-game-test).** Antivirus programs may flag it because of the way it loads into games.
+
+On the Windows 11 test machine, the installer was downloaded from the server's `/clients/` page. Its SHA-256 matched the pinned value above, and SafeDiscShim 0.9.0 installed. Windows listed it under installed apps, and `drvmgt.dll` was present in the 32-bit system folder. The Tiberian Sun game test is below.
+
+## Windows 11 game test
+
+The unmodified Command & Conquer: Tiberian Sun 1.0 GDI disc was served by LanDisc 0.5.0 as a raw BIN/CUE image over iSCSI to a Windows 11 Enterprise Evaluation VM (26H2, build 26300), with SafeDiscShim 0.9.0 installed. The game installed with the default options from that disc alone.
+
+| Run | Result |
+|---|---|
+| Disc inserted | The intro played and the game reached the title screen. When the test tried to advance from the title screen, the game closed. Windows recorded an access violation (0xc0000005) in `game.ICD`, with `drvmgt.dll` as the faulting module, at offset 0x00067c3e. |
+| Disc ejected through the API | The game refused to start with "Cannot locate the CD-ROM" and "Please insert the correct CD-ROM, select OK and restart application". |
+| Disc reloaded through the API | The drive showed the disc again, but the game crashed at startup before reaching the title screen. One retry crashed the same way. Both recorded the same access violation in `drvmgt.dll` at the same offset. |
+
+Other game processes also recorded the same crash: the splash process `clokspl.exe` during the ejected and reloaded launches, and `game.exe` after the ejected-disc dialog was dismissed. No dialog from SafeDiscShim appeared during these runs.
+
+SafeDiscShim wrote `*_SafeDiscShim.log` files in the game's installation folder. They show SafeDiscShim 0.9.0 hooking device I/O and file calls, opening SecDrv, detecting SafeDisc ioctl version 1.03.000, and loading into the game. The shim logs contained only trace and information messages, with no warnings or errors. The crashes were recorded in the Windows Application event log.
+
+During these game runs, the LanDisc server log recorded only the slot eject and reload and the previously seen unsupported SCSI opcode 0xac. It recorded no sector read errors; this logging level may not record every medium error returned to the client. No fixes were attempted, and gameplay was not tested. The disc check still refused to start the game without the disc, but this combination is not reliable enough to start and play the game consistently.
 
 ## Downloads
 

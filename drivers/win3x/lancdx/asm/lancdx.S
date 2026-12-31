@@ -521,7 +521,13 @@ dev_cp:
     jbe     dev_cp_back
     cmp     al, '/'
     je      dev_cp_back
+    /* Uppercase letters only. Masking with 0xDF would turn '1' into 0x11. */
+    cmp     al, 'a'
+    jb      dev_store
+    cmp     al, 'z'
+    ja      dev_store
     and     al, 0xDF
+dev_store:
     stosb
     dec     cx
     dec     bx

@@ -40,6 +40,7 @@ No Microsoft or Macrovision binaries were downloaded, inspected or added.
 | 11 | Observer 0.0.2 recording the unmodified Tiberian Sun (SafeDisc 1.11) on Windows XP SP3, twice with the disc inserted and once ejected, Dec 30, 2026 | The game used IOCTL `0xEF002407`; no `0xCA002813` request was recorded. Buffer sizes, sequence and the first 64 bytes are in `docs/safedisc-compat.md`. Only runtime logs; no disassembly. |
 
 | 12 | Full-buffer capture runs of our own test program `captest.exe` (kept outside the repo) under Wine 10.0 on Linux, and the Tiberian Sun runs on the Windows 11 test VM, Dec 31, 2026 | Checked that full capture is off by default, writes complete 1,300-byte and 1,552-byte buffers when turned on, and does not change results. Game results are in `docs/safedisc-compat.md`. Only runtime logs and Windows error reports; no disassembly. |
+| 13 | SafeDiscShim 0.9.0 runtime log files written next to the game executables (`game.exe_SafeDiscShim.log`, `game.ICD_SafeDiscShim.log`, `clokspl.exe_SafeDiscShim.log`) during the Windows 11 runs, Dec 31, 2026 | Used only to compare request counts and outcomes with and without the observer. Runtime output only; SafeDiscShim's source and binaries were not read or disassembled. |
 
 ## Not used, on purpose
 

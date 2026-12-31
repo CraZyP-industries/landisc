@@ -253,6 +253,97 @@ call inside it. Count one of the two.
 Capture files can contain disc-check data. Keep them private and never
 commit them.
 
+## Tiberian Sun on Windows 11 with SafeDiscShim (full buffers)
+
+Observer 0.0.3 recorded the unmodified Tiberian Sun 1.0 in the Windows 11
+test VM (build 26300), with SafeDiscShim 0.9.0 installed and the protected
+GDI disc served by LanDisc. The launcher was run with `--observe-anyway`
+(the observe-only override), `--follow-children` and `--capture-full`.
+There is no real `secdrv.sys` on Windows 11, so every reply came from
+SafeDiscShim. Capture files are private and are not in the repository.
+
+### Following child processes
+
+`SUN.EXE` starts `game.exe`, which starts `game.ICD`. The driver requests
+are made by `game.exe` and `game.ICD`, not by `SUN.EXE`, so the observer
+now has an optional `--follow-children` mode. It hooks `CreateProcessA/W`,
+starts each child suspended, loads the observer into it, and resumes it
+unless the caller asked for a suspended child. SafeDiscShim starts
+`game.ICD` suspended, and that was respected.
+
+In the first run with child following, `game.ICD` could not open
+`\??\Secdrv` (2,240 failed opens) and crashed inside `game.ICD` itself,
+not in `drvmgt.dll`. The observer had replaced import slots and
+`GetProcAddress` results with its wrappers and then called the system
+function, which skipped SafeDiscShim. The observer now checks whether an
+import slot or a `GetProcAddress` result points to another hook, and if so
+calls that hook. After this change, `game.ICD` opened the device through
+SafeDiscShim and made its requests.
+
+### Runs
+
+| Run | Disc | Process | `0xEF002407` requests | Input word at 0x0C = 0x3C | = 0x3D | Outcome |
+|---|---|---|---:|---:|---:|---|
+| Disc in | Loaded | `game.exe` | 2,194 | 2,176 | 18 | See below |
+| Disc in | Loaded | `game.ICD` | 2,258 | 2,241 | 17 | "One or more DLL files were missing or damaged. Please reinstall." |
+| Disc ejected | Ejected | `game.exe` | 2,185 | 2,176 | 9 | "Cannot locate the CD-ROM": insert the correct CD-ROM |
+
+On this VM, on Dec 31, 2026, a launch without the observer and with the disc
+loaded also stopped at the same "DLL files were missing or damaged" dialog,
+and `clokspl.exe` crashed in `drvmgt.dll` at offset 0x67c3e. The earlier
+run that reached the title screen did not happen again. So the disc-in
+outcome above is the VM's current behaviour, not an effect of the observer.
+No crash was recorded during the two captured runs with the chaining fix.
+SafeDiscShim's own runtime logs show the same command counts as the launch
+without the observer: `game.exe` 2,176 + 18, `game.ICD` 2,241 + 17.
+
+Unlike Windows XP, no request with input word 0x0C = 0x3E was recorded.
+`game.exe` counts match the XP pattern: 2,176 repeated 0x3C requests, and
+18 (disc in) or 9 (ejected) 0x3D requests, all at the end.
+
+### Full buffer contents
+
+Every request had a 1,300-byte input and a 1,552-byte output, succeeded,
+and returned 1,552 bytes. The input buffer was never changed by the call.
+All buffers were captured completely.
+
+Input, all runs, both processes:
+
+- Only byte 0x0C differs between requests: 0x3C or 0x3D.
+- DWORD 0x00 = 1, DWORD 0x04 = 3, DWORD 0x08 = 0.
+- Bytes 0x10-0x1F are a fixed 16-byte value, the same in every run.
+- All other input bytes, 0x20-0x513, are zero.
+- For each command, the input was byte-for-byte identical with the disc
+  loaded and ejected.
+
+Output (SafeDiscShim's reply), all runs, both processes:
+
+- DWORD 0x00 = 4, DWORD 0x04 = 3, DWORD 0x08 = 0x56.
+- Bytes 0x0C-0x0D change from request to request. Bytes 0x0E-0x0F are fixed.
+- Bytes 0x10-0x1B equal input bytes 0x14-0x1F, as on XP.
+- DWORD at 0x40C = 4.
+- DWORD at 0x410 = 0x400 after a 0x3C request, and 0x2C8 after a 0x3D
+  request, in every run.
+- All other output bytes are zero.
+- Apart from bytes 0x0C-0x0D, every reply was identical with the disc
+  loaded and ejected. The values in bytes 0x0C-0x0D differed between runs
+  regardless of the disc, so they do not show the disc state by themselves.
+
+So, for this game on Windows 11, SafeDiscShim's replies to `0xEF002407` do
+not carry the disc state in their contents. The disc state shows in the
+game's behaviour: with the disc ejected, `game.exe` makes 9 rather than 18
+0x3D requests, does not start `game.ICD`, and shows the CD-ROM message.
+Whether the game reads the disc state from somewhere else, for example its
+own disc reads, was not determined. This is an observation of SafeDiscShim's
+replies, not of the real XP driver, whose full replies were never captured.
+
+### Next step
+
+Compare these SafeDiscShim replies with full replies from the real XP
+`secdrv.sys`, captured the same way, to see whether the real driver puts
+disc state in the reply. Any later responder must keep the game's own disc
+check and never let a missing disc pass. No responder was built.
+
 ## How it gets loaded
 
 Design goals: the user's consent, and as few system-wide changes as possible.

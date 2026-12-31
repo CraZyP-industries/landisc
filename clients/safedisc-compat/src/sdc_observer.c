@@ -47,7 +47,9 @@ typedef NTSTATUS_(NTAPI *NtDeviceIoControlFile_fn)(HANDLE, HANDLE, PVOID, PVOID,
                                                   ULONG, PVOID, ULONG, PVOID, ULONG);
 
 static DeviceIoControl_fn real_DeviceIoControl = NULL;
+static DeviceIoControl_fn next_DeviceIoControl = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 static NtDeviceIoControlFile_fn real_NtDeviceIoControlFile = NULL;
+static NtDeviceIoControlFile_fn next_NtDeviceIoControlFile = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 static CRITICAL_SECTION log_lock;
 static char log_path[MAX_PATH];
 static volatile LONG mode = SDC_MODE_OBSERVE;
@@ -61,6 +63,10 @@ static char capture_path[MAX_PATH];
 static char capture_index_path[MAX_PATH];
 static volatile LONG capture_seq = 0;
 
+/* Optional following of child processes (LANDISC_SDC_FOLLOW_CHILDREN=1). */
+static volatile LONG follow_children = 0;
+static char self_path[MAX_PATH];
+
 typedef HANDLE(WINAPI *CreateFileA_fn)(LPCSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef HANDLE(WINAPI *CreateFileW_fn)(LPCWSTR, DWORD, DWORD, LPSECURITY_ATTRIBUTES, DWORD, DWORD, HANDLE);
 typedef FARPROC(WINAPI *GetProcAddress_fn)(HMODULE, LPCSTR);
@@ -71,9 +77,13 @@ typedef NTSTATUS_(NTAPI *NtCreateFile_fn)(PHANDLE, ACCESS_MASK, OBJATTR_ *, IO_S
 typedef NTSTATUS_(NTAPI *NtOpenFile_fn)(PHANDLE, ACCESS_MASK, OBJATTR_ *, IO_STATUS_BLOCK_ *, ULONG, ULONG);
 
 static CreateFileA_fn real_CreateFileA = NULL;
+static CreateFileA_fn next_CreateFileA = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 static CreateFileW_fn real_CreateFileW = NULL;
+static CreateFileW_fn next_CreateFileW = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 static NtCreateFile_fn real_NtCreateFile = NULL;
+static NtCreateFile_fn next_NtCreateFile = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 static NtOpenFile_fn real_NtOpenFile = NULL;
+static NtOpenFile_fn next_NtOpenFile = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 static GetProcAddress_fn real_GetProcAddress = NULL;
 
 /* Handles opened on the secdrv device, so IOCTL logs can say which device
@@ -385,6 +395,27 @@ static void wide_to_utf8(const WCHAR *w, size_t chars, char *dst, size_t dst_sz)
     dst[n] = 0;
 }
 
+
+#define CALL_DeviceIoControl (next_DeviceIoControl ? next_DeviceIoControl : real_DeviceIoControl)
+#define CALL_NtDeviceIoControlFile (next_NtDeviceIoControlFile ? next_NtDeviceIoControlFile : real_NtDeviceIoControlFile)
+#define CALL_CreateFileA (next_CreateFileA ? next_CreateFileA : real_CreateFileA)
+#define CALL_CreateFileW (next_CreateFileW ? next_CreateFileW : real_CreateFileW)
+#define CALL_CloseHandle (next_CloseHandle ? next_CloseHandle : real_CloseHandle)
+#define CALL_NtCreateFile (next_NtCreateFile ? next_NtCreateFile : real_NtCreateFile)
+#define CALL_NtOpenFile (next_NtOpenFile ? next_NtOpenFile : real_NtOpenFile)
+#define CALL_CreateProcessA (next_CreateProcessA ? next_CreateProcessA : real_CreateProcessA)
+#define CALL_CreateProcessW (next_CreateProcessW ? next_CreateProcessW : real_CreateProcessW)
+
+static void chain_DeviceIoControl(ULONG_PTR prev);
+static void chain_NtDeviceIoControlFile(ULONG_PTR prev);
+static void chain_CreateFileA(ULONG_PTR prev);
+static void chain_CreateFileW(ULONG_PTR prev);
+static void chain_CloseHandle(ULONG_PTR prev);
+static void chain_NtCreateFile(ULONG_PTR prev);
+static void chain_NtOpenFile(ULONG_PTR prev);
+static void chain_CreateProcessA(ULONG_PTR prev);
+static void chain_CreateProcessW(ULONG_PTR prev);
+
 /* ---------- hooks ---------- */
 
 static LONG record(const char *api, HANDLE h, DWORD code, const void *in_before, const void *in, DWORD in_len,
@@ -443,7 +474,7 @@ static BOOL WINAPI hook_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD i
     full = capture_wanted(code, h);
     if (full) full_before = safe_copy(in, in_len, &full_got);
     t0 = GetTickCount();
-    ok = real_DeviceIoControl(h, code, in, in_len, out, out_len, ret, ov);
+    ok = CALL_DeviceIoControl(h, code, in, in_len, out, out_len, ret, ov);
     err = GetLastError();
     t1 = GetTickCount();
     /* Overlapped calls may not have finished; record what is there. */
@@ -472,7 +503,7 @@ static NTSTATUS_ NTAPI hook_NtDeviceIoControlFile(HANDLE h, HANDLE ev, PVOID apc
     full = capture_wanted(code, h);
     if (full) full_before = safe_copy(in, in_len, &full_got);
     t0 = GetTickCount();
-    st = real_NtDeviceIoControlFile(h, ev, apc, ctx, iosb, code, in, in_len, out, out_len);
+    st = CALL_NtDeviceIoControlFile(h, ev, apc, ctx, iosb, code, in, in_len, out, out_len);
     err = GetLastError();
     t1 = GetTickCount();
     n = record("NtDeviceIoControlFile", h, code, (in && blen) ? before : NULL, in, in_len, out, out_len, st >= 0 ? 1 : 0, (DWORD)st,
@@ -486,15 +517,109 @@ static NTSTATUS_ NTAPI hook_NtDeviceIoControlFile(HANDLE h, HANDLE ev, PVOID apc
     return st;
 }
 
+
+/* ---------- optional child-process following ---------- */
+
+typedef BOOL(WINAPI *CreateProcessA_fn)(LPCSTR, LPSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCSTR, LPSTARTUPINFOA, LPPROCESS_INFORMATION);
+typedef BOOL(WINAPI *CreateProcessW_fn)(LPCWSTR, LPWSTR, LPSECURITY_ATTRIBUTES, LPSECURITY_ATTRIBUTES, BOOL, DWORD, LPVOID, LPCWSTR, LPSTARTUPINFOW, LPPROCESS_INFORMATION);
+typedef NTSTATUS_(NTAPI *NtClose_fn)(HANDLE);
+static NtClose_fn p_NtClose = NULL;
+static CreateProcessA_fn real_CreateProcessA = NULL;
+static CreateProcessA_fn next_CreateProcessA = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
+static CreateProcessW_fn real_CreateProcessW = NULL;
+static CreateProcessW_fn next_CreateProcessW = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
+
+static void setup_follow(HMODULE self)
+{
+    char v[16];
+    DWORD n = GetEnvironmentVariableA("LANDISC_SDC_FOLLOW_CHILDREN", v, sizeof v);
+    GetModuleFileNameA(self, self_path, MAX_PATH);
+    follow_children = (n > 0 && n < sizeof v && strcmp(v, "1") == 0) ? 1 : 0;
+    if (follow_children && !p_NtClose) {
+        HMODULE nt = GetModuleHandleA("ntdll.dll");
+        if (nt) p_NtClose = (NtClose_fn)(void *)GetProcAddress(nt, "NtClose");
+    }
+}
+
+/* Load this observer into a child that was created suspended (or that we
+ * suspended), then resume it if the caller did not ask for a suspended
+ * child. Only loads the DLL; nothing in the child is changed otherwise. */
+static void follow_child(const PROCESS_INFORMATION *pi, int caller_suspended, const char *what)
+{
+    char line[MAX_PATH + 200];
+    SIZE_T bytes = (strlen(self_path) + 1);
+    LPVOID remote;
+    HANDLE th;
+    DWORD code = 0;
+    HMODULE k32 = GetModuleHandleA("kernel32.dll");
+    LPTHREAD_START_ROUTINE load = k32 ? (LPTHREAD_START_ROUTINE)(void *)GetProcAddress(k32, "LoadLibraryA") : NULL;
+    int loaded = 0;
+    remote = VirtualAllocEx(pi->hProcess, NULL, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (remote && load && WriteProcessMemory(pi->hProcess, remote, self_path, bytes, NULL)) {
+        th = CreateRemoteThread(pi->hProcess, NULL, 0, load, remote, 0, NULL);
+        if (th) {
+            WaitForSingleObject(th, 15000);
+            GetExitCodeThread(th, &code);
+            /* Not CloseHandle: see the note on kernelbase below. */
+            if (p_NtClose) p_NtClose(th);
+            loaded = code != 0;
+        }
+    }
+    if (remote) VirtualFreeEx(pi->hProcess, remote, 0, MEM_RELEASE);
+    if (!caller_suspended) ResumeThread(pi->hThread);
+    snprintf(line, sizeof line, "#%ld child process pid=%lu %s observer_loaded=%d caller_suspended=%d",
+             (long)InterlockedIncrement(&seq), (unsigned long)pi->dwProcessId, what, loaded, caller_suspended);
+    log_line(line);
+}
+
+static BOOL WINAPI hook_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta,
+                                      BOOL inh, DWORD flags, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi)
+{
+    BOOL ok;
+    DWORD err;
+    int caller_suspended = (flags & CREATE_SUSPENDED) != 0;
+    DWORD use = follow_children ? (flags | CREATE_SUSPENDED) : flags;
+    ok = CALL_CreateProcessA(app, cmd, pa, ta, inh, use, env, dir, si, pi);
+    err = GetLastError();
+    if (ok && follow_children && pi) {
+        char what[MAX_PATH + 16];
+        snprintf(what, sizeof what, "CreateProcessA %.240s", app ? app : (cmd ? cmd : "-"));
+        follow_child(pi, caller_suspended, what);
+    }
+    SetLastError(err);
+    return ok;
+}
+
+static BOOL WINAPI hook_CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta,
+                                      BOOL inh, DWORD flags, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi)
+{
+    BOOL ok;
+    DWORD err;
+    int caller_suspended = (flags & CREATE_SUSPENDED) != 0;
+    DWORD use = follow_children ? (flags | CREATE_SUSPENDED) : flags;
+    ok = CALL_CreateProcessW(app, cmd, pa, ta, inh, use, env, dir, si, pi);
+    err = GetLastError();
+    if (ok && follow_children && pi) {
+        char what[MAX_PATH + 16], name[MAX_PATH];
+        const WCHAR *w = app ? app : cmd;
+        wide_to_utf8(w, w ? wcslen(w) : 0, name, sizeof name);
+        snprintf(what, sizeof what, "CreateProcessW %.240s", w ? name : "-");
+        follow_child(pi, caller_suspended, what);
+    }
+    SetLastError(err);
+    return ok;
+}
+
 /* ----- open / close hooks ----- */
 
 typedef BOOL(WINAPI *CloseHandle_fn)(HANDLE);
 static CloseHandle_fn real_CloseHandle = NULL;
+static CloseHandle_fn next_CloseHandle = NULL; /* set if another hook (e.g. SafeDiscShim) was in the chain */
 
 static HANDLE WINAPI hook_CreateFileA(LPCSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                      DWORD disp, DWORD flags, HANDLE tmpl)
 {
-    HANDLE h = real_CreateFileA(name, acc, share, sa, disp, flags, tmpl);
+    HANDLE h = CALL_CreateFileA(name, acc, share, sa, disp, flags, tmpl);
     DWORD err = GetLastError();
     if (contains_secdrv_a(name)) {
         if (h != INVALID_HANDLE_VALUE) remember_handle(h);
@@ -507,7 +632,7 @@ static HANDLE WINAPI hook_CreateFileA(LPCSTR name, DWORD acc, DWORD share, LPSEC
 static HANDLE WINAPI hook_CreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
                                      DWORD disp, DWORD flags, HANDLE tmpl)
 {
-    HANDLE h = real_CreateFileW(name, acc, share, sa, disp, flags, tmpl);
+    HANDLE h = CALL_CreateFileW(name, acc, share, sa, disp, flags, tmpl);
     DWORD err = GetLastError();
     if (name && contains_secdrv_w(name, wcslen(name))) {
         char path[300];
@@ -535,7 +660,7 @@ static NTSTATUS_ NTAPI hook_NtCreateFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ 
                                         PLARGE_INTEGER as, ULONG fa, ULONG share, ULONG disp, ULONG opt,
                                         PVOID ea, ULONG ealen)
 {
-    NTSTATUS_ st = real_NtCreateFile(out, acc, oa, iosb, as, fa, share, disp, opt, ea, ealen);
+    NTSTATUS_ st = CALL_NtCreateFile(out, acc, oa, iosb, as, fa, share, disp, opt, ea, ealen);
     DWORD err = GetLastError();
     log_native_open("NtCreateFile", oa, out, st);
     SetLastError(err);
@@ -545,7 +670,7 @@ static NTSTATUS_ NTAPI hook_NtCreateFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ 
 static NTSTATUS_ NTAPI hook_NtOpenFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ *oa, IO_STATUS_BLOCK_ *iosb,
                                       ULONG share, ULONG opt)
 {
-    NTSTATUS_ st = real_NtOpenFile(out, acc, oa, iosb, share, opt);
+    NTSTATUS_ st = CALL_NtOpenFile(out, acc, oa, iosb, share, opt);
     DWORD err = GetLastError();
     log_native_open("NtOpenFile", oa, out, st);
     SetLastError(err);
@@ -561,7 +686,7 @@ static BOOL WINAPI hook_CloseHandle(HANDLE h)
         log_line(line);
         forget_handle(h);
     }
-    return real_CloseHandle(h);
+    return CALL_CloseHandle(h);
 }
 
 /* ----- GetProcAddress hook: hand out our wrappers for calls resolved at run time ----- */
@@ -582,6 +707,10 @@ static FARPROC WINAPI hook_GetProcAddress(HMODULE m, LPCSTR name)
             w = (FARPROC)(void *)hook_CreateFileA;
         } else if (strcmp(name, "CreateFileW") == 0 && real_CreateFileW) {
             w = (FARPROC)(void *)hook_CreateFileW;
+        } else if (follow_children && strcmp(name, "CreateProcessA") == 0 && real_CreateProcessA) {
+            w = (FARPROC)(void *)hook_CreateProcessA;
+        } else if (follow_children && strcmp(name, "CreateProcessW") == 0 && real_CreateProcessW) {
+            w = (FARPROC)(void *)hook_CreateProcessW;
         } else if (strcmp(name, "NtCreateFile") == 0 || strcmp(name, "ZwCreateFile") == 0) {
             if (!real_NtCreateFile) real_NtCreateFile = (NtCreateFile_fn)(void *)p;
             w = (FARPROC)(void *)hook_NtCreateFile;
@@ -590,6 +719,15 @@ static FARPROC WINAPI hook_GetProcAddress(HMODULE m, LPCSTR name)
             w = (FARPROC)(void *)hook_NtOpenFile;
         }
         if (w) {
+            /* If another hook already replaced this function, call that hook. */
+            if (strcmp(name, "DeviceIoControl") == 0) chain_DeviceIoControl((ULONG_PTR)p);
+            else if (strcmp(name, "NtDeviceIoControlFile") == 0 || strcmp(name, "ZwDeviceIoControlFile") == 0) chain_NtDeviceIoControlFile((ULONG_PTR)p);
+            else if (strcmp(name, "CreateFileA") == 0) chain_CreateFileA((ULONG_PTR)p);
+            else if (strcmp(name, "CreateFileW") == 0) chain_CreateFileW((ULONG_PTR)p);
+            else if (strcmp(name, "CreateProcessA") == 0) chain_CreateProcessA((ULONG_PTR)p);
+            else if (strcmp(name, "CreateProcessW") == 0) chain_CreateProcessW((ULONG_PTR)p);
+            else if (strcmp(name, "NtCreateFile") == 0 || strcmp(name, "ZwCreateFile") == 0) chain_NtCreateFile((ULONG_PTR)p);
+            else if (strcmp(name, "NtOpenFile") == 0 || strcmp(name, "ZwOpenFile") == 0) chain_NtOpenFile((ULONG_PTR)p);
             char line[200];
             LONG n = InterlockedIncrement(&seq);
             snprintf(line, sizeof line, "#%ld GetProcAddress %s -> observer wrapper", (long)n, name);
@@ -601,6 +739,79 @@ static FARPROC WINAPI hook_GetProcAddress(HMODULE m, LPCSTR name)
     SetLastError(err);
     return p;
 }
+
+/* ---------- chaining with other hooks ---------- */
+/* Hook functions, defined below. */
+static BOOL WINAPI hook_DeviceIoControl(HANDLE h, DWORD code, LPVOID in, DWORD in_len,
+                                        LPVOID out, DWORD out_len, LPDWORD ret, LPOVERLAPPED ov);
+static NTSTATUS_ NTAPI hook_NtDeviceIoControlFile(HANDLE h, HANDLE ev, PVOID apc, PVOID ctx, IO_STATUS_BLOCK_ *iosb,
+                                                 ULONG code, PVOID in, ULONG in_len, PVOID out, ULONG out_len);
+static HANDLE WINAPI hook_CreateFileA(LPCSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                                     DWORD disp, DWORD flags, HANDLE tmpl);
+static HANDLE WINAPI hook_CreateFileW(LPCWSTR name, DWORD acc, DWORD share, LPSECURITY_ATTRIBUTES sa,
+                                     DWORD disp, DWORD flags, HANDLE tmpl);
+static BOOL WINAPI hook_CloseHandle(HANDLE h);
+static NTSTATUS_ NTAPI hook_NtCreateFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ *oa, IO_STATUS_BLOCK_ *iosb,
+                                        PLARGE_INTEGER as, ULONG fa, ULONG share, ULONG disp, ULONG opt,
+                                        PVOID ea, ULONG ealen);
+static NTSTATUS_ NTAPI hook_NtOpenFile(PHANDLE out, ACCESS_MASK acc, OBJATTR_ *oa, IO_STATUS_BLOCK_ *iosb,
+                                      ULONG share, ULONG opt);
+static BOOL WINAPI hook_CreateProcessA(LPCSTR app, LPSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta,
+                                      BOOL inh, DWORD flags, LPVOID env, LPCSTR dir, LPSTARTUPINFOA si, LPPROCESS_INFORMATION pi);
+static BOOL WINAPI hook_CreateProcessW(LPCWSTR app, LPWSTR cmd, LPSECURITY_ATTRIBUTES pa, LPSECURITY_ATTRIBUTES ta,
+                                      BOOL inh, DWORD flags, LPVOID env, LPCWSTR dir, LPSTARTUPINFOW si, LPPROCESS_INFORMATION pi);
+
+/* If an import slot or a GetProcAddress result points neither to the system
+ * function nor to our wrapper, another hook (for example SafeDiscShim) is
+ * already there. Our wrapper then calls that hook instead of the system
+ * function, so the other hook still sees the call and answers it. The
+ * observer never removes another hook from the chain. */
+static void chain_DeviceIoControl(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_DeviceIoControl && real_DeviceIoControl && (void *)prev != (void *)real_DeviceIoControl)
+        next_DeviceIoControl = (DeviceIoControl_fn)prev;
+}
+static void chain_NtDeviceIoControlFile(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_NtDeviceIoControlFile && real_NtDeviceIoControlFile && (void *)prev != (void *)real_NtDeviceIoControlFile)
+        next_NtDeviceIoControlFile = (NtDeviceIoControlFile_fn)prev;
+}
+static void chain_CreateFileA(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_CreateFileA && real_CreateFileA && (void *)prev != (void *)real_CreateFileA)
+        next_CreateFileA = (CreateFileA_fn)prev;
+}
+static void chain_CreateFileW(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_CreateFileW && real_CreateFileW && (void *)prev != (void *)real_CreateFileW)
+        next_CreateFileW = (CreateFileW_fn)prev;
+}
+static void chain_CloseHandle(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_CloseHandle && real_CloseHandle && (void *)prev != (void *)real_CloseHandle)
+        next_CloseHandle = (CloseHandle_fn)prev;
+}
+static void chain_NtCreateFile(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_NtCreateFile && real_NtCreateFile && (void *)prev != (void *)real_NtCreateFile)
+        next_NtCreateFile = (NtCreateFile_fn)prev;
+}
+static void chain_NtOpenFile(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_NtOpenFile && real_NtOpenFile && (void *)prev != (void *)real_NtOpenFile)
+        next_NtOpenFile = (NtOpenFile_fn)prev;
+}
+static void chain_CreateProcessA(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_CreateProcessA && real_CreateProcessA && (void *)prev != (void *)real_CreateProcessA)
+        next_CreateProcessA = (CreateProcessA_fn)prev;
+}
+static void chain_CreateProcessW(ULONG_PTR prev)
+{
+    if (prev && (void *)prev != (void *)hook_CreateProcessW && real_CreateProcessW && (void *)prev != (void *)real_CreateProcessW)
+        next_CreateProcessW = (CreateProcessW_fn)prev;
+}
+
 
 static int strieq(const char *a, const char *b)
 {
@@ -656,28 +867,34 @@ static int hook_module(HMODULE mod, HMODULE self)
             const char *nm = (const char *)bn->Name;
             ULONG_PTR *slot = (ULONG_PTR *)&iat->u1.Function;
             if (is_k32 && strcmp(nm, "DeviceIoControl") == 0) {
-                if (!real_DeviceIoControl) real_DeviceIoControl = (DeviceIoControl_fn)*slot;
+                chain_DeviceIoControl(*slot);
                 patched += patch_slot(slot, (void *)hook_DeviceIoControl);
             } else if (is_ntdll && (strcmp(nm, "NtDeviceIoControlFile") == 0 || strcmp(nm, "ZwDeviceIoControlFile") == 0)) {
-                if (!real_NtDeviceIoControlFile) real_NtDeviceIoControlFile = (NtDeviceIoControlFile_fn)*slot;
+                chain_NtDeviceIoControlFile(*slot);
                 patched += patch_slot(slot, (void *)hook_NtDeviceIoControlFile);
             } else if (is_k32 && strcmp(nm, "CreateFileA") == 0) {
-                if (!real_CreateFileA) real_CreateFileA = (CreateFileA_fn)*slot;
+                chain_CreateFileA(*slot);
                 patched += patch_slot(slot, (void *)hook_CreateFileA);
             } else if (is_k32 && strcmp(nm, "CreateFileW") == 0) {
-                if (!real_CreateFileW) real_CreateFileW = (CreateFileW_fn)*slot;
+                chain_CreateFileW(*slot);
                 patched += patch_slot(slot, (void *)hook_CreateFileW);
             } else if (is_k32 && strcmp(nm, "GetProcAddress") == 0) {
                 if (!real_GetProcAddress) real_GetProcAddress = (GetProcAddress_fn)*slot;
                 patched += patch_slot(slot, (void *)hook_GetProcAddress);
+            } else if (follow_children && is_k32 && strcmp(nm, "CreateProcessA") == 0) {
+                chain_CreateProcessA(*slot);
+                patched += patch_slot(slot, (void *)hook_CreateProcessA);
+            } else if (follow_children && is_k32 && strcmp(nm, "CreateProcessW") == 0) {
+                chain_CreateProcessW(*slot);
+                patched += patch_slot(slot, (void *)hook_CreateProcessW);
             } else if (is_k32 && strcmp(nm, "CloseHandle") == 0) {
-                if (!real_CloseHandle) real_CloseHandle = (CloseHandle_fn)*slot;
+                chain_CloseHandle(*slot);
                 patched += patch_slot(slot, (void *)hook_CloseHandle);
             } else if (is_ntdll && (strcmp(nm, "NtCreateFile") == 0 || strcmp(nm, "ZwCreateFile") == 0)) {
-                if (!real_NtCreateFile) real_NtCreateFile = (NtCreateFile_fn)*slot;
+                chain_NtCreateFile(*slot);
                 patched += patch_slot(slot, (void *)hook_NtCreateFile);
             } else if (is_ntdll && (strcmp(nm, "NtOpenFile") == 0 || strcmp(nm, "ZwOpenFile") == 0)) {
-                if (!real_NtOpenFile) real_NtOpenFile = (NtOpenFile_fn)*slot;
+                chain_NtOpenFile(*slot);
                 patched += patch_slot(slot, (void *)hook_NtOpenFile);
             }
         }
@@ -713,6 +930,8 @@ static void resolve_real(void)
     if (!real_GetProcAddress && k) real_GetProcAddress = (GetProcAddress_fn)(void *)GetProcAddress(k, "GetProcAddress");
     if (!real_NtCreateFile && n) real_NtCreateFile = (NtCreateFile_fn)(void *)GetProcAddress(n, "NtCreateFile");
     if (!real_NtOpenFile && n) real_NtOpenFile = (NtOpenFile_fn)(void *)GetProcAddress(n, "NtOpenFile");
+    if (!real_CreateProcessA && k) real_CreateProcessA = (CreateProcessA_fn)(void *)GetProcAddress(k, "CreateProcessA");
+    if (!real_CreateProcessW && k) real_CreateProcessW = (CreateProcessW_fn)(void *)GetProcAddress(k, "CreateProcessW");
 }
 
 static DWORD WINAPI worker(LPVOID param)
@@ -749,6 +968,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID reserved)
         InitializeCriticalSection(&handle_lock);
         setup_log_path(inst);
         setup_capture(inst);
+        setup_follow(inst);
         /* Hook the program's own import table now, before its first
          * instruction runs, so early requests are not missed. Walking one
          * module's import table does not take the loader lock. The

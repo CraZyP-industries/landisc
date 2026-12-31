@@ -123,6 +123,8 @@ static void usage(void)
     printf("                    changes a result.\n");
     printf("  --capture-full    also save complete request and reply buffers to a\n");
     printf("                    private local folder (optional absolute path dir)\n");
+    printf("  --follow-children also load the observer into programs the game starts,\n");
+    printf("                    such as game.ICD. Off by default; only records.\n");
     printf("  --status          report whether SafeDiscShim is installed\n");
 }
 
@@ -168,7 +170,7 @@ static int inject(HANDLE proc, const wchar_t *dll)
 
 int wmain(int argc, wchar_t **argv)
 {
-    int i = 1, yes = 0, anyway = 0, status_only = 0, capture = 0;
+    int i = 1, yes = 0, anyway = 0, status_only = 0, capture = 0, follow = 0;
     const wchar_t *capture_dir_arg = NULL;
     wchar_t capture_dir[MAX_PATH];
     const wchar_t *game;
@@ -184,6 +186,7 @@ int wmain(int argc, wchar_t **argv)
     for (; i < argc; i++) {
         if (wcscmp(argv[i], L"--yes") == 0) yes = 1;
         else if (wcscmp(argv[i], L"--observe-anyway") == 0) anyway = 1;
+        else if (wcscmp(argv[i], L"--follow-children") == 0) follow = 1;
         else if (wcscmp(argv[i], L"--capture-full") == 0) {
             capture = 1;
             /* An optional folder follows, if it is not another option and
@@ -258,6 +261,9 @@ int wmain(int argc, wchar_t **argv)
     if (!yes && !ask_consent(game_full)) { printf("Cancelled. Nothing was started or changed.\n"); return 3; }
 
     if (anyway) SetEnvironmentVariableW(L"LANDISC_SDC_OBSERVE_ANYWAY", L"1");
+
+    if (follow) SetEnvironmentVariableW(L"LANDISC_SDC_FOLLOW_CHILDREN", L"1");
+    else SetEnvironmentVariableW(L"LANDISC_SDC_FOLLOW_CHILDREN", NULL);
 
     if (capture) {
         if (capture_dir_arg) {

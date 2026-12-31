@@ -69,6 +69,15 @@ records and never changes a result.
 `landisc-sdc-private-captures` next to the launcher. Keep those files
 private; never commit them.
 
+`--follow-children` also loads the observer into programs started by the
+launched program, for example `game.exe` and `game.ICD` started by Tiberian
+Sun's `SUN.EXE`. Off by default. It only loads the observer.
+
+When SafeDiscShim is loaded in the same process, the observer calls
+SafeDiscShim's hook instead of the system function whenever it finds that
+hook in an import slot or a `GetProcAddress` result, so SafeDiscShim still
+answers the game.
+
 The log is written next to the DLL as `landisc-sdc-observe-<pid>.log`.
 
 ## Remove

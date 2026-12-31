@@ -6,6 +6,8 @@ The game still checks for its original disc. SafeDiscShim does not remove that c
 
 LanDisc uses **v0.9.0**, a pre-release. **LanDisc has not tested SafeDiscShim with a real game.** Antivirus programs may flag it because of the way it loads into games.
 
+On the Windows 11 test machine, the installer was downloaded from the server's `/clients/` page. Its SHA-256 matched the pinned value above, and SafeDiscShim 0.9.0 installed. Windows listed it under installed apps, and `drvmgt.dll` was present in the 32-bit system folder. The Tiberian Sun setup program then stopped at its serial number prompt, so the game was not installed and was not run. Whether a SafeDisc game starts with the shim on Windows 11 is still untested.
+
 ## Downloads
 
 The LanDisc server has a downloads page at /clients/. It offers the unchanged installer together with its source code, dependency sources, full license and author credit. Windows computers on the LAN download these files from their LanDisc server.

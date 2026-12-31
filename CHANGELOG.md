@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documented the Windows 11 iSCSI CD-ROM test: built-in initiator, `iscsi.advertise` behind NAT, drive `F:`, 436 of 436 files matching, and the drive returning after a reboot. SafeDiscShim 0.9.0 installed on Windows 11, but the Tiberian Sun test is still open because setup stopped at its serial number prompt.
+
 ## v0.5.0
 
 - iSCSI slots are presented as SCSI MMC CD-ROM/DVD devices, so Windows 2000/XP and Linux can mount them (#25).

@@ -363,10 +363,15 @@ func runServe(args []string) error {
 	if cfg.NetDrive.Enabled {
 		nd := &netdrive.Server{
 			Listen: cfg.NetDrive.Listen, LibraryRoot: cfg.Library.Path, Log: log,
+			ReproduceReadErrors: cfg.ISCSI.ReproduceReadErrors, ReadErrorsOff: cfg.ISCSI.ReadErrorsOff,
 			Slots: func() []netdrive.Slot {
 				var out []netdrive.Slot
 				for _, st := range m.Slots() {
-					out = append(out, netdrive.Slot{Name: st.Name, Path: iscsi.SlotPath(m.SlotsDir(), st.Name), Generation: st.Generation, Loaded: st.State == "ready" && st.Image != ""})
+					src := ""
+					if st.Image != "" {
+						src = filepath.Join(lib.Root(), filepath.FromSlash(st.Image))
+					}
+					out = append(out, netdrive.Slot{Name: st.Name, Path: iscsi.SlotPath(m.SlotsDir(), st.Name), Generation: st.Generation, Loaded: st.State == "ready" && st.Image != "", SourcePath: src, Image: st.Image})
 				}
 				return out
 			},

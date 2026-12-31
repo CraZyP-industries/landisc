@@ -31,6 +31,8 @@ type Slot struct {
 	Path       string // cooked 2048-byte image (slots/<slot>/raw/disc.iso)
 	Generation uint64
 	Loaded     bool
+	SourcePath string // original library image, used to check raw sectors
+	Image      string // library-relative name of the original image
 }
 
 // Server is a read-only mTCP NetDrive UDP server.
@@ -43,13 +45,19 @@ type Server struct {
 	IdleTimeout time.Duration
 	// DisableReadAhead stops the server from sending optional read-ahead packets.
 	DisableReadAhead bool
+	// ReproduceReadErrors makes reads of raw-image sectors stored with a bad
+	// EDC fail. Default is on. ReadErrorsOff lists library images (paths or
+	// file names) for which read errors are not reproduced.
+	ReproduceReadErrors *bool
+	ReadErrorsOff       []string
 
-	mu       sync.Mutex
-	sessions map[uint16]*session
-	nextID   uint16
-	connects map[string]*connectCache // client addr -> last connect reply
-	conn     *net.UDPConn
-	addr     net.Addr
+	mu        sync.Mutex
+	sessions  map[uint16]*session
+	nextID    uint16
+	connects  map[string]*connectCache // client addr -> last connect reply
+	conn      *net.UDPConn
+	addr      net.Addr
+	rawErrors map[string]*rawErrorEntry
 }
 
 type connectCache struct {
@@ -68,6 +76,8 @@ type session struct {
 	slot       string // slot name if backed by a slot
 	path       string
 	generation uint64
+	source     string
+	image      string
 	file       *os.File
 	size       int64
 	lastSeq    uint16
@@ -169,6 +179,12 @@ func (s *Server) closeAll() {
 	for id, sess := range s.sessions {
 		sess.file.Close()
 		delete(s.sessions, id)
+	}
+	for name, e := range s.rawErrors {
+		if e.disc != nil {
+			e.disc.Close()
+		}
+		delete(s.rawErrors, name)
 	}
 }
 
@@ -341,6 +357,7 @@ func (s *Server) handleConnect(from *net.UDPAddr, h header, pkt []byte) [][]byte
 	sess := &session{
 		id: id, client: clientIP(from), version: h.Version, clientType: clientType, blockSize: block,
 		name: req.Image, slot: src.slot, path: src.path, generation: src.generation,
+		source: src.source, image: src.image,
 		file: f, size: st.Size(), lastSeq: h.Sequence, haveSeq: true, lastSeen: time.Now(),
 	}
 
@@ -439,6 +456,9 @@ func (s *Server) handleRead(sess *session, h header, pkt []byte) ([]byte, [][]by
 	if off < 0 || off+length > sess.size {
 		return fail(h, "read past end of image"), nil
 	}
+	if bad := s.badSector(sess, off, length); bad >= 0 {
+		return badSectorReply(h, bad), nil
+	}
 	data := make([]byte, length)
 	if _, err := sess.file.ReadAt(data, off); err != nil && err != io.EOF {
 		return fail(h, "read error"), nil
@@ -478,6 +498,11 @@ func (s *Server) readAhead(sess *session, h header, hint readHint) [][]byte {
 		off := next * bs
 		length := int64(n) * bs
 		if off+length > sess.size {
+			break
+		}
+		// Stop optional read-ahead before a bad sector. The client gets the
+		// error when it explicitly reads that sector.
+		if s.badSector(sess, off, length) >= 0 {
 			break
 		}
 		data := make([]byte, length)
@@ -596,6 +621,8 @@ type resolved struct {
 	path       string
 	slot       string
 	generation uint64
+	source     string
+	image      string
 }
 
 func (s *Server) resolve(name string, clientType uint16) (resolved, error) {
@@ -622,7 +649,7 @@ func (s *Server) resolve(name string, clientType uint16) (resolved, error) {
 				if _, err := os.Stat(sl.Path); err != nil {
 					return resolved{}, fmt.Errorf("slot %s is empty", sl.Name)
 				}
-				return resolved{path: sl.Path, slot: sl.Name, generation: sl.Generation}, nil
+				return resolved{path: sl.Path, slot: sl.Name, generation: sl.Generation, source: sl.SourcePath, image: sl.Image}, nil
 			}
 		}
 	}

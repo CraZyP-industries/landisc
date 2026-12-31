@@ -2,7 +2,7 @@
 
 Clean-room MIT 16-bit x86 MSCDEX 2.25 replacement and Windows 3.x-friendly CD-ROM layer built on top of `LANDRV.SYS` (`drivers/dos/landrv/`).
 
-Gives DOS and Windows 3.1 / 3.11 a LanDisc CD-ROM drive letter (`INT 2Fh AX=1500h`–`1510h`, including `150Bh` `0xADAD` for Windows 3.1 `GetDriveType()` -> `DRIVE_CDROM`) without stock `MSCDEX.EXE`, passing through damaged-sector read errors, raw 2352-byte reads, TOC, subchannel Q, and hot-swap media changes.
+Gives DOS and Windows 3.1 / 3.11 a LanDisc CD-ROM drive letter (`INT 2Fh AX=1500h`–`1510h`, including `150Bh` `0xADAD` for Windows 3.1 `GetDriveType()` -> `DRIVE_CDROM`) without stock `MSCDEX.EXE`. Besides the MSCDEX API, it registers the chosen drive letter in the DOS Current Directory Structure and serves it through the DOS network redirector interface (`INT 2Fh AX=11xxh`) with its own ISO 9660 reader, so `DIR`, `COPY`, `TYPE` and Windows 3.x File Manager work with `LANCDX.COM` alone. It passes through damaged-sector read errors, raw 2352-byte reads, TOC, subchannel Q, and hot-swap media changes.
 
 See [`docs/windows-3x-driver.md`](../../../docs/windows-3x-driver.md) and [`PROVENANCE.md`](PROVENANCE.md).
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- iSCSI CD-ROM/DVD drives answer SCSI GET PERFORMANCE (0xAC). A Type 0 request returns one nominal performance descriptor with a fixed speed (48x CD, 16x DVD). Other types return CHECK CONDITION / INVALID FIELD IN CDB. This stops the repeated `unsupported scsi opcode 0xac` log messages from Windows.
+- Alcohol 120% MDS/MDF: images whose `.mdf` stores 2048, 2336 or 2324-byte sectors, including DVD images, can now be loaded and read as rebuilt raw sectors. Session numbers, INDEX 00 pregaps and stored pregap sectors are read from the descriptor.
+
 - CD audio over iSCSI: audio-only CDs (BIN/CUE, CloneCD, Alcohol 120%) can be loaded into a slot. PLAY AUDIO (10), PLAY AUDIO MSF, PLAY AUDIO (12) and PLAY AUDIO TRACK INDEX are emulated as play status with a position that advances in real time, with PAUSE/RESUME, STOP PLAY/SCAN and the audio status and play position in READ SUB-CHANNEL. No sound is sent over iSCSI. READ(10)/READ(12) of audio sectors return ILLEGAL MODE FOR THIS TRACK. See `docs/cd-audio.md`.
 - New `landisc-rip` tool copies a physical CD to BIN/CUE with raw 2352-byte sectors and a `.sub` file when the drive supports it, or an unencrypted data DVD to ISO. Unreadable data sectors are stored with a bad EDC so LanDisc reproduces the read error. CSS/AACS-encrypted discs are refused. Linux uses SG_IO, Windows uses SPTI, and macOS is not supported yet. See `docs/disc-rip.md`.
 - Documented the Windows 11 iSCSI CD-ROM test: built-in initiator, `iscsi.advertise` behind NAT, drive `F:`, 436 of 436 files matching, and the drive returning after a reboot. Documented the Windows 11 Tiberian Sun test with SafeDiscShim 0.9.0: the first launch reached the title screen and then crashed in `drvmgt.dll`, ejecting the disc made the game ask for the CD-ROM, and reloading it led to the same crash at startup.

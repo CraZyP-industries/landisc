@@ -52,6 +52,7 @@ type segment struct {
 	start int64 // disc LBA of the first sector
 	size  int64 // stored bytes per sector (2352 or 2448)
 	audio bool
+	store byte // how the sector is stored in the file (storeRaw...)
 }
 
 // Disc is an opened raw disc image.
@@ -217,7 +218,7 @@ func (d *Disc) HasSubchannel() bool {
 		return true
 	}
 	for _, s := range d.segments {
-		if s.size == rawSector+subSize {
+		if s.hasSub() {
 			return true
 		}
 	}
@@ -446,140 +447,7 @@ func (d *Disc) openCCD(path string) error {
 func le16(b []byte) int    { return int(binary.LittleEndian.Uint16(b)) }
 func le32(b []byte) uint32 { return binary.LittleEndian.Uint32(b) }
 
-func (d *Disc) openMDS(path string) error {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if len(b) < 0x58 || string(b[:16]) != "MEDIA DESCRIPTOR" {
-		return ErrNotRaw
-	}
-	sessions := le16(b[0x14:])
-	sessOff := int(le32(b[0x50:]))
-	mdf := sibling(path, ".mdf")
-	type dt struct {
-		mode, subch, ctl, point int
-		secSize                 int
-		plba                    int64
-		off                     int64
-		idxOff                  int
-		fnOff                   int
-		session                 int
-	}
-	var blocks []dt
-	leadOut := int64(-1)
-	for s := 0; s < sessions; s++ {
-		so := sessOff + s*0x18
-		if so+0x18 > len(b) {
-			break
-		}
-		total := int(b[so+0x0a])
-		dbo := int(le32(b[so+0x14:]))
-		for i := 0; i < total; i++ {
-			o := dbo + i*0x50
-			if o+0x50 > len(b) {
-				break
-			}
-			e := dt{mode: int(b[o]), subch: int(b[o+1]), ctl: int(b[o+2] & 0x0f), point: int(b[o+4]), session: s + 1}
-			if e.point >= 0xa0 {
-				if e.point == 0xa2 && s == sessions-1 {
-					leadOut = int64(b[o+9])*60*75 + int64(b[o+10])*75 + int64(b[o+11]) - 150
-				}
-				continue
-			}
-			e.idxOff = int(le32(b[o+0x0c:]))
-			e.secSize = le16(b[o+0x10:])
-			e.plba = int64(int32(le32(b[o+0x24:])))
-			e.off = int64(binary.LittleEndian.Uint64(b[o+0x28:]))
-			e.fnOff = int(le32(b[o+0x34:]))
-			blocks = append(blocks, e)
-		}
-	}
-	if len(blocks) == 0 {
-		return ErrNotRaw
-	}
-	// Filename: "*.mdf" means same base name.
-	if fo := blocks[0].fnOff; fo > 0 && fo+5 <= len(b) {
-		no := int(le32(b[fo:]))
-		wide := b[fo+4] == 1
-		if no > 0 && no < len(b) {
-			var name string
-			if wide {
-				for i := no; i+1 < len(b) && (b[i] != 0 || b[i+1] != 0); i += 2 {
-					name += string(rune(binary.LittleEndian.Uint16(b[i:])))
-				}
-			} else {
-				end := no
-				for end < len(b) && b[end] != 0 {
-					end++
-				}
-				name = string(b[no:end])
-			}
-			if name != "" && name != "*.mdf" {
-				cand := filepath.Join(filepath.Dir(path), filepath.Base(strings.ReplaceAll(name, "\\", "/")))
-				if _, err := os.Stat(cand); err == nil {
-					mdf = cand
-				}
-			}
-		}
-	}
-	if mdf == "" {
-		return fmt.Errorf("rawdisc: no .mdf for %s", filepath.Base(path))
-	}
-	f, fsize, err := d.addFile(mdf)
-	if err != nil {
-		return err
-	}
-	for i, e := range blocks {
-		ss := int64(e.secSize)
-		if ss != rawSector && ss != rawSector+subSize {
-			if e.ctl&4 != 0 {
-				return ErrNotRaw // cooked data track: no raw sectors stored
-			}
-			continue
-		}
-		var n int64
-		if e.idxOff > 0 && e.idxOff+8 <= len(b) {
-			n = int64(le32(b[e.idxOff:])) + int64(le32(b[e.idxOff+4:]))
-		}
-		if n <= 0 {
-			end := fsize
-			if i+1 < len(blocks) {
-				end = blocks[i+1].off
-			}
-			n = (end - e.off) / ss
-		}
-		if e.off+n*ss > fsize {
-			n = (fsize - e.off) / ss
-		}
-		audio := e.ctl&4 == 0
-		d.segments = append(d.segments, segment{f: f, off: e.off, n: n, start: e.plba, size: ss, audio: audio})
-		mode := 1
-		switch e.mode & 0x0f {
-		case 0x9:
-			mode = 0
-		case 0xb, 0xc, 0xd:
-			mode = 2
-		}
-		d.Tracks = append(d.Tracks, Track{Number: e.point, Audio: audio, Mode: mode, Control: byte(e.ctl & 0x0f), Start: e.plba, Index0: -1, Session: e.session})
-	}
-	if len(d.segments) == 0 {
-		return ErrNotRaw
-	}
-	last := d.segments[len(d.segments)-1]
-	if leadOut < 0 {
-		leadOut = last.start + last.n
-	}
-	d.LeadOut = leadOut
-	for _, t := range d.Tracks {
-		if !t.Audio {
-			d.base = t.Start
-			break
-		}
-	}
-	d.Format = "mds/mdf"
-	return nil
-}
+// openMDS is implemented in mds.go.
 
 // finish lines up cooked sector 0 with the disc and sets the cooked length.
 func (d *Disc) finish() {
@@ -625,6 +493,14 @@ func (d *Disc) RawSector(lba int64) (sec []byte, audio bool, ok bool) {
 	if !found {
 		return nil, false, false
 	}
+	if s.store != storeRaw {
+		src := make([]byte, s.mainSize())
+		if n, _ := s.f.ReadAt(src, off); n < len(src) {
+			return nil, false, false
+		}
+		audio := s.audio || d.audioAt(lba+d.base)
+		return expandSector(s.store, src, lba+d.base, audio), audio, true
+	}
 	buf := make([]byte, rawSector)
 	n, _ := s.f.ReadAt(buf, off)
 	if n < rawSector {
@@ -661,11 +537,11 @@ func (d *Disc) Subchannel(lba int64) []byte {
 		return nil
 	}
 	s, off, found := d.locate(dlba)
-	if !found || s.size != rawSector+subSize {
+	if !found || !s.hasSub() {
 		return nil
 	}
 	packed := make([]byte, subSize)
-	if n, _ := s.f.ReadAt(packed, off+rawSector); n != subSize {
+	if n, _ := s.f.ReadAt(packed, off+s.mainSize()); n != subSize {
 		return nil
 	}
 	return unpackSub(packed)

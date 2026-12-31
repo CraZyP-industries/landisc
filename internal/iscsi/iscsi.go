@@ -730,6 +730,9 @@ func (cn *conn) scsi(h, data []byte) error {
 	case 0x15, 0x55: // MODE SELECT (6), MODE SELECT (10)
 		return cn.handleModeSelect(itt, h, cdb, data)
 
+	case 0xac: // GET PERFORMANCE
+		return cn.handleGetPerformance(itt, h, cdb)
+
 	case 0xbd: // MECHANISM STATUS
 		allocLen := int(binary.BigEndian.Uint16(cdb[8:10]))
 		out := make([]byte, 8)

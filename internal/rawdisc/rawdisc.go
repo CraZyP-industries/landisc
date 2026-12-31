@@ -279,19 +279,31 @@ func (d *Disc) openCue(path string) error {
 	if len(d.segments) == 0 {
 		return ErrNotRaw
 	}
-	// The data track must be raw.
+	// The data track must be raw. An audio-only sheet has no data track;
+	// cooked sector 0 is then disc sector 0.
 	dt, ok := sh.DataTrack()
-	if !ok || dt.SectorSize() != rawSector {
+	if ok && dt.SectorSize() != rawSector {
 		return ErrNotRaw
 	}
-	dataStart := dt.Index1
-	if dataStart < 0 {
-		dataStart = dt.Index0
+	if !ok {
+		for _, t := range sh.Tracks {
+			if t.SectorSize() != rawSector {
+				return ErrNotRaw
+			}
+		}
+		dt = sh.Tracks[0]
+		dt.Mode = "AUDIO"
 	}
-	if dataStart < 0 {
-		dataStart = 0
+	if ok {
+		dataStart := dt.Index1
+		if dataStart < 0 {
+			dataStart = dt.Index0
+		}
+		if dataStart < 0 {
+			dataStart = 0
+		}
+		d.base = fileBase[dt.FileIndex] + int64(dataStart)
 	}
-	d.base = fileBase[dt.FileIndex] + int64(dataStart)
 	for _, p := range tracks {
 		tr := Track{Number: p.t.Number, Audio: !p.t.IsData(), Start: p.start, Index0: -1, Session: 1, Control: 0x4, Mode: 1}
 		if tr.Audio {

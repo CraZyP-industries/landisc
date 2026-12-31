@@ -1,0 +1,4 @@
+build/
+*.log
+landisc-sdc-private-captures/
+*.index

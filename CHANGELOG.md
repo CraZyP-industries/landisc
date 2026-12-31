@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- iSCSI CD-ROM/DVD drives answer SCSI GET PERFORMANCE (0xAC). A Type 0 request returns one nominal performance descriptor with a fixed speed (48x CD, 16x DVD). Other types return CHECK CONDITION / INVALID FIELD IN CDB. This stops the repeated `unsupported scsi opcode 0xac` log messages from Windows.
+- Alcohol 120% MDS/MDF: images whose `.mdf` stores 2048, 2336 or 2324-byte sectors, including DVD images, can now be loaded and read as rebuilt raw sectors. Session numbers, INDEX 00 pregaps and stored pregap sectors are read from the descriptor.
+
 - Documented the Windows 11 iSCSI CD-ROM test: built-in initiator, `iscsi.advertise` behind NAT, drive `F:`, 436 of 436 files matching, and the drive returning after a reboot. Documented the Windows 11 Tiberian Sun test with SafeDiscShim 0.9.0: the first launch reached the title screen and then crashed in `drvmgt.dll`, ejecting the disc made the game ask for the CD-ROM, and reloading it led to the same crash at startup.
 
 ## v0.5.0

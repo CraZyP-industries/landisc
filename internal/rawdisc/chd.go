@@ -17,7 +17,7 @@ import (
 //
 // Supports:
 //   - CHD v4 (108-byte header): uncompressed and zlib-compressed hunks
-//   - CHD v5 (124-byte header): uncompressed, zlib ("zlib"), and CD zlib ("cdzl") hunks
+//   - CHD v5 (124-byte header): zlib, lzma, zstd, flac, huff, CD codecs, and parent/child diffs
 //   - CD CHDs (unitBytes = 2448 = 2352 raw + 96 subchannel) with CHT2/CHTR/CHGD track metadata
 //   - DVD CHDs (unitBytes = 2048) with DVD metadata or raw logical byte layout
 //   - 4-frame CD track padding per MAME CHD CD specification
@@ -27,7 +27,7 @@ const (
 )
 
 type chdHunkEntry struct {
-	compType byte   // 0..3 = compressor index, 4 = uncompressed, 5 = self, 7 = mini/zero
+	compType byte   // 0..3 = compressor index, 4 = uncompressed, 5 = self, 6 = parent, 7 = mini/zero
 	offset   uint64 // byte offset in .chd file
 	compLen  uint32 // compressed length in bytes
 }
@@ -41,6 +41,8 @@ type chdTrackMap struct {
 	ctl       byte
 	pregap    int64
 	num       int
+	kind      string
+	subType   string
 }
 
 type chdReader struct {
@@ -57,9 +59,14 @@ type chdReader struct {
 	mu        sync.Mutex
 	cacheIdx  int64
 	cacheData []byte
+	parent    *chdReader
 }
 
 func openCHDReader(path string) (*chdReader, error) {
+	return openCHDReaderChain(path, nil)
+}
+
+func openCHDReaderChain(path string, chain []string) (*chdReader, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -78,7 +85,6 @@ func openCHDReader(path string) (*chdReader, error) {
 
 	cr := &chdReader{f: f, version: ver, cacheIdx: -1}
 	var metaOff uint64
-
 	switch ver {
 	case 4:
 		if hdrLen < 108 {
@@ -182,8 +188,26 @@ func openCHDReader(path string) (*chdReader, error) {
 		return nil, fmt.Errorf("rawdisc: unsupported chd version %d in %s", ver, filepath.Base(path))
 	}
 
+	if ver == 5 {
+		var parentSHA [20]byte
+		copy(parentSHA[:], hdr[104:124])
+		if parentSHA != [20]byte{} {
+			cr.parent, err = openCHDParent(path, parentSHA, cr.unitBytes, chain)
+			if err != nil {
+				f.Close()
+				return nil, err
+			}
+			if cr.compressors[0] == [4]byte{} {
+				for i := range cr.hunks {
+					if cr.hunks[i].compType == 7 {
+						cr.hunks[i] = chdHunkEntry{compType: 6, offset: uint64(i) * uint64(cr.hunkBytes) / uint64(cr.unitBytes)}
+					}
+				}
+			}
+		}
+	}
 	if err := cr.readMetadata(metaOff); err != nil {
-		f.Close()
+		cr.Close()
 		return nil, err
 	}
 	if len(cr.tracks) == 0 {
@@ -214,36 +238,52 @@ func (cr *chdReader) readV5CompressedMap(mapOff, totalHunks uint64) error {
 	lenBits := uint(mh[12])
 	hunkBits := uint(mh[13])
 	parentUnitBits := uint(mh[14])
-
+	if lenBits > 64 || hunkBits > 64 || parentUnitBits > 64 {
+		return fmt.Errorf("invalid map bit width")
+	}
+	st, err := cr.f.Stat()
+	if err != nil {
+		return err
+	}
+	if mapOff > uint64(st.Size()) || uint64(mapBytes)+16 > uint64(st.Size())-mapOff {
+		return io.ErrUnexpectedEOF
+	}
+	// Each hunk needs at least one compressed bit stream bit or belongs to a run.
+	if totalHunks > 1<<26 {
+		return fmt.Errorf("too many hunks: %d", totalHunks)
+	}
 	data := make([]byte, mapBytes)
 	if _, err := cr.f.ReadAt(data, int64(mapOff)+16); err != nil {
 		return err
 	}
 	br := &bitReader{b: data}
 
-	// Read 16-symbol Huffman tree (max 8 bits, 4-bit RLE code lengths).
 	var lengths [16]uint8
-	for i := 0; i < 16; {
+	for i := 0; i < len(lengths); {
 		v := uint8(br.read(4))
+		count := 1
 		if v == 1 {
-			// RLE: next 4 bits = count - 3, followed by 4-bit value
-			cnt := int(br.read(4)) + 3
-			rep := uint8(br.read(4))
-			for j := 0; j < cnt && i < 16; j++ {
-				lengths[i] = rep
-				i++
+			v = uint8(br.read(4))
+			if v != 1 {
+				count = int(br.read(4)) + 3
 			}
-		} else {
+		}
+		if v > 8 || i+count > len(lengths) || br.overflow() {
+			return fmt.Errorf("invalid Huffman tree")
+		}
+		for j := 0; j < count; j++ {
 			lengths[i] = v
 			i++
 		}
 	}
-	ht := buildCanonicalHuffman(lengths[:])
+	ht, err := newCHDTree(lengths[:], 8)
+	if err != nil {
+		return err
+	}
 
-	// First pass: decode compression type per hunk.
 	cr.hunks = make([]chdHunkEntry, totalHunks)
 	var lastComp byte
-	var repCount int
+	repCount := 0
 	for i := uint64(0); i < totalHunks; i++ {
 		if repCount > 0 {
 			cr.hunks[i].compType = lastComp
@@ -252,50 +292,70 @@ func (cr *chdReader) readV5CompressedMap(mapOff, totalHunks uint64) error {
 		}
 		sym := ht.decode(br)
 		switch sym {
-		case 11: // COMP_RLE_SMALL
+		case 7: // small RLE
 			cr.hunks[i].compType = lastComp
-			repCount = 2 + int(br.read(4))
-		case 12: // COMP_RLE_LARGE
+			repCount = 2 + int(ht.decode(br))
+		case 8: // large RLE
 			cr.hunks[i].compType = lastComp
-			repCount = 2 + 16 + int(br.read(8))
+			repCount = 2 + 16 + int(ht.decode(br))<<4
+			repCount += int(ht.decode(br))
 		default:
-			cr.hunks[i].compType = byte(sym)
-			lastComp = byte(sym)
+			cr.hunks[i].compType = sym
+			lastComp = sym
+		}
+		if br.overflow() {
+			return fmt.Errorf("invalid or truncated compression map")
 		}
 	}
 
-	// Second pass: read lengths and offsets.
 	curOff := firstOff
-	var lastSelf uint64
-	for i := uint64(0); i < totalHunks; i++ {
-		ct := cr.hunks[i].compType
-		switch ct {
-		case 0, 1, 2, 3: // compressed with compressor[ct]
-			clen := uint32(br.read(lenBits))
-			cr.hunks[i].offset = curOff
-			cr.hunks[i].compLen = clen
-			curOff += uint64(clen)
-			_ = br.read(16) // raw CRC-16
-		case 4: // COMP_NONE (uncompressed)
-			cr.hunks[i].offset = curOff
-			cr.hunks[i].compLen = cr.hunkBytes
+	var lastSelf, lastParent uint64
+	for i := range cr.hunks {
+		e := &cr.hunks[i]
+		switch e.compType {
+		case 0, 1, 2, 3:
+			clen := br.read(lenBits)
+			if clen > 0xffffff {
+				return fmt.Errorf("compressed hunk length too large")
+			}
+			e.compLen = uint32(clen)
+			e.offset = curOff
+			curOff += clen
+			br.read(16)
+		case 4:
+			e.offset = curOff
+			e.compLen = cr.hunkBytes
 			curOff += uint64(cr.hunkBytes)
-			_ = br.read(16) // raw CRC-16
-		case 5: // COMP_SELF
+			br.read(16)
+		case 5:
 			lastSelf = br.read(hunkBits)
-			cr.hunks[i].offset = lastSelf
-		case 6: // COMP_PARENT
-			_ = br.read(parentUnitBits)
-			return fmt.Errorf("parent-diff CHD is not supported")
-		case 7: // COMP_MINI (8-byte repeated pattern)
-			cr.hunks[i].offset = br.read(64)
-		case 9: // COMP_SELF_0
-			cr.hunks[i].compType = 5
-			cr.hunks[i].offset = lastSelf
-		case 10: // COMP_SELF_1
+			e.offset = lastSelf
+		case 6:
+			lastParent = br.read(parentUnitBits)
+			e.offset = lastParent
+		case 9:
+			e.compType = 5
+			e.offset = lastSelf
+		case 10:
 			lastSelf++
-			cr.hunks[i].compType = 5
-			cr.hunks[i].offset = lastSelf
+			e.compType = 5
+			e.offset = lastSelf
+		case 11:
+			e.compType = 6
+			lastParent = uint64(i) * uint64(cr.hunkBytes) / uint64(cr.unitBytes)
+			e.offset = lastParent
+		case 12:
+			e.compType = 6
+			e.offset = lastParent
+		case 13:
+			e.compType = 6
+			lastParent += uint64(cr.hunkBytes / cr.unitBytes)
+			e.offset = lastParent
+		default:
+			return fmt.Errorf("invalid hunk type %d", e.compType)
+		}
+		if br.overflow() {
+			return fmt.Errorf("truncated compression map")
 		}
 	}
 	return nil
@@ -346,11 +406,14 @@ func parseCHDTrackMeta(s string, discLBA, chdFrame int64) chdTrackMap {
 		switch k {
 		case "TRACK":
 			tm.num, _ = strconv.Atoi(v)
+		case "SUBTYPE":
+			tm.subType = v
 		case "FRAMES":
 			tm.frames, _ = strconv.ParseInt(v, 10, 64)
 		case "PREGAP":
 			tm.pregap, _ = strconv.ParseInt(v, 10, 64)
 		case "TYPE":
+			tm.kind = v
 			switch v {
 			case "AUDIO":
 				tm.audio = true
@@ -384,7 +447,26 @@ func (cr *chdReader) readHunk(idx int64) ([]byte, error) {
 	var out []byte
 	switch e.compType {
 	case 5: // COMP_SELF
-		return cr.readHunk(int64(e.offset))
+		for depth := 0; e.compType == 5; depth++ {
+			if depth > len(cr.hunks) || e.offset >= uint64(len(cr.hunks)) {
+				return nil, fmt.Errorf("rawdisc: invalid or cyclic chd self reference")
+			}
+			if e.offset == uint64(idx) {
+				return nil, fmt.Errorf("rawdisc: cyclic chd self reference")
+			}
+			idx = int64(e.offset)
+			e = cr.hunks[idx]
+			if e.compType != 5 {
+				return cr.readHunk(idx)
+			}
+		}
+		return nil, fmt.Errorf("rawdisc: invalid chd self reference")
+	case 6:
+		var err error
+		out, err = cr.readParent(e.offset)
+		if err != nil {
+			return nil, err
+		}
 	case 7: // zero / mini
 		out = make([]byte, cr.hunkBytes)
 		if e.offset != 0 {
@@ -406,14 +488,7 @@ func (cr *chdReader) readHunk(idx int64) ([]byte, error) {
 			return nil, err
 		}
 		var err error
-		switch compTag {
-		case "zlib":
-			out, err = inflateZlib(raw, int(cr.hunkBytes))
-		case "cdzl":
-			out, err = cr.decodeCDZL(raw)
-		default:
-			return nil, fmt.Errorf("rawdisc: unsupported chd codec %q", compTag)
-		}
+		out, err = cr.decodeCHD(compTag, raw, int(cr.hunkBytes))
 		if err != nil {
 			return nil, err
 		}
@@ -440,49 +515,6 @@ func inflateZlib(src []byte, want int) ([]byte, error) {
 		return nil, err
 	}
 	return out[:n], nil
-}
-
-// decodeCDZL decodes a MAME "cdzl" hunk: split base (2352B * frames) and
-// subchannel (96B * frames) zlib streams.
-func (cr *chdReader) decodeCDZL(src []byte) ([]byte, error) {
-	frames := int(cr.hunkBytes / chdCDFrame)
-	if frames <= 0 {
-		return nil, fmt.Errorf("invalid cdzl hunk size %d", cr.hunkBytes)
-	}
-	// Header: eccBytes = (frames+7)/8, followed by baseLen (2 bytes if hunkBytes < 65536 else 3 bytes).
-	eccBytes := (frames + 7) / 8
-	hdrLen := eccBytes + 2
-	if cr.hunkBytes >= 65536 {
-		hdrLen = eccBytes + 3
-	}
-	if len(src) < hdrLen {
-		return nil, fmt.Errorf("truncated cdzl header")
-	}
-	var baseLen int
-	if cr.hunkBytes < 65536 {
-		baseLen = int(binary.BigEndian.Uint16(src[eccBytes : eccBytes+2]))
-	} else {
-		baseLen = int(src[eccBytes])<<16 | int(src[eccBytes+1])<<8 | int(src[eccBytes+2])
-	}
-	if hdrLen+baseLen > len(src) {
-		return nil, fmt.Errorf("truncated cdzl base stream")
-	}
-	baseData, err := inflateZlib(src[hdrLen:hdrLen+baseLen], frames*rawSector)
-	if err != nil {
-		return nil, err
-	}
-	subData := make([]byte, frames*subSize)
-	if hdrLen+baseLen < len(src) {
-		if sd, err := inflateZlib(src[hdrLen+baseLen:], frames*subSize); err == nil {
-			copy(subData, sd)
-		}
-	}
-	out := make([]byte, cr.hunkBytes)
-	for i := 0; i < frames; i++ {
-		copy(out[i*chdCDFrame:i*chdCDFrame+rawSector], baseData[i*rawSector:(i+1)*rawSector])
-		copy(out[i*chdCDFrame+rawSector:(i+1)*chdCDFrame], subData[i*subSize:(i+1)*subSize])
-	}
-	return out, nil
 }
 
 func (cr *chdReader) readUnit(unitIdx int64) ([]byte, error) {
@@ -513,7 +545,40 @@ func (cr *chdReader) locateFrame(dlba int64) (chdTrackMap, int64, bool) {
 	return chdTrackMap{}, 0, false
 }
 
-func (cr *chdReader) Close() error { return cr.f.Close() }
+// exposeSector converts MAME's stored CD track layout to the representation
+// used by LanDisc. MAME stores CD audio samples in big-endian order.
+func (cr *chdReader) exposeSector(tm chdTrackMap, unit []byte, dlba int64) []byte {
+	switch tm.kind {
+	case "AUDIO":
+		for i := 0; i+1 < rawSector; i += 2 {
+			unit[i], unit[i+1] = unit[i+1], unit[i]
+		}
+	case "MODE1", "MODE1/2048":
+		out := expandSector(storeUser2048, unit[:2048], dlba, false)
+		generateCHDECC(out)
+		return out
+	case "MODE2", "MODE2/2336", "MODE2_FORM_MIX":
+		return expandSector(storeMode2_2336, unit[:2336], dlba, false)
+	case "MODE2_FORM1", "MODE2/2048":
+		out := expandSector(storeForm1_2048, unit[:2048], dlba, false)
+		generateCHDECC(out)
+		return out
+	case "MODE2_FORM2", "MODE2/2324":
+		return expandSector(storeForm2, unit[:2324], dlba, false)
+	}
+	return unit[:rawSector]
+}
+
+func (cr *chdReader) Close() error {
+	err := cr.f.Close()
+	if cr.parent != nil {
+		if perr := cr.parent.Close(); err == nil {
+			err = perr
+		}
+		cr.parent = nil
+	}
+	return err
+}
 
 func (d *Disc) openCHD(path string) error {
 	cr, err := openCHDReader(path)
@@ -550,12 +615,14 @@ type bitReader struct {
 	b   []byte
 	pos int
 	bit uint
+	bad bool
 }
 
 func (r *bitReader) read(n uint) uint64 {
 	var v uint64
 	for i := uint(0); i < n; i++ {
 		if r.pos >= len(r.b) {
+			r.bad = true
 			return v << (n - i)
 		}
 		v = (v << 1) | uint64((r.b[r.pos]>>(7-r.bit))&1)
@@ -566,43 +633,4 @@ func (r *bitReader) read(n uint) uint64 {
 		}
 	}
 	return v
-}
-
-type huffTable struct {
-	sym [256]uint8
-	len [256]uint8
-}
-
-func buildCanonicalHuffman(lengths []uint8) *huffTable {
-	ht := &huffTable{}
-	var code uint32
-	for bits := uint8(1); bits <= 8; bits++ {
-		for sym, l := range lengths {
-			if l == bits {
-				shift := 8 - bits
-				start := code << shift
-				end := (code + 1) << shift
-				for i := start; i < end && i < 256; i++ {
-					ht.sym[i] = uint8(sym)
-					ht.len[i] = bits
-				}
-				code++
-			}
-		}
-		code <<= 1
-	}
-	return ht
-}
-
-func (ht *huffTable) decode(r *bitReader) uint8 {
-	// Peek 8 bits
-	savedPos, savedBit := r.pos, r.bit
-	idx := r.read(8)
-	l := ht.len[idx]
-	if l == 0 {
-		l = 1
-	}
-	r.pos, r.bit = savedPos, savedBit
-	_ = r.read(uint(l))
-	return ht.sym[idx]
 }

@@ -23,7 +23,7 @@ For the full retro media registry (including floppy, nibble, flux, and hard-disk
 | **Apple UDIF DMG** | `.dmg` | Yes | Yes | Cooked 2048-byte | Uncompressed, zlib, bzip2 UDIF |
 | **Nero Burning ROM** | `.nrg` | Planned (PR 2) | Planned (PR 2) | v1 (`NERO`) and v2 (`NER5`); cooked 2048 & raw 2352 | DAOI/DAOX, ETNF/ETN2, CUES/CUEX |
 | **DiscJuggler** | `.cdi` | Planned (PR 2) | Planned (PR 2) | v2 / v3 / v3.5; cooked 2048 & raw 2352 | Multi-track / multi-session |
-| **MAME CHD** | `.chd` | Planned (PR 3) | Planned (PR 3) | v4/v5 CD (2448-byte frames) & DVD (2048-byte sectors) | Clean-room MIT/BSD-compatible codecs |
+| **MAME CHD** | `.chd` | Yes | Yes | v4/v5 CD (2448-byte frames) & DVD (2048-byte sectors) | All current MAME CD/DVD codecs; parent/child diffs. See [MAME CHD](#mame-chd) |
 | **DAEMON Tools MDX** | `.mdx` | Planned (PR 2) | Planned (PR 2) | Unencrypted/uncompressed MDX (embedded MDS + data) | Encrypted/compressed MDX not supported |
 | **cdrdao TOC/BIN** | `.toc` + `.bin` | Planned (PR 2) | Planned (PR 2) | Raw 2352, Mode 1/2, Audio, multi-track | Text descriptor format |
 | **ECM** | `.ecm` | Planned (PR 2) | Planned (PR 2) | Error Code Modeler; reconstructs raw 2352-byte sectors | Yellow Book sync/EDC/ECC reconstruction |
@@ -33,6 +33,16 @@ For the full retro media registry (including floppy, nibble, flux, and hard-disk
 | **Compressed ISO (CSO)** | `.cso` | Not supported | Not supported | No | PSP/emulation compressed ISO; indexed as optical, raw file share only |
 | **PowerISO DAA** | `.daa` | Not supported | Not supported | No | Proprietary format with no open specification |
 | **MagicISO UIF** | `.uif` | Not supported | Not supported | No | Proprietary format with no open specification |
+
+### MAME CHD
+
+CHD v5 files can be uncompressed or use the `zlib` (raw Deflate), `lzma`, `zstd`, `flac`, and `huff` codecs. CD images can also use `cdzl`, `cdlz`, `cdzs`, and `cdfl`. This includes every codec that current `chdman` selects by default. CHD v4 supports uncompressed and zlib-compressed hunks. The separate `avhu` audio/video codec used for LaserDisc recordings is not supported.
+
+Compressed CD sectors restore the sync and ECC bytes that `chdman` omitted, only when the CHD marks those bytes as regenerable. Other sector contents, including recorded errors, are preserved. CD audio is converted from MAME's big-endian storage to the little-endian PCM used by LanDisc. Cooked CD tracks are expanded to raw sectors.
+
+For a CHD v5 parent/child (difference) image, keep every parent `.chd` file in the same folder as the child. LanDisc finds each parent by matching the parent SHA-1 in the child's header against the overall SHA-1 in the candidate header, so parent files can be renamed. Parent chains are supported and closed together; missing parents and cycles produce an error.
+
+The decoders use pure Go libraries: [klauspost/compress](https://github.com/klauspost/compress) for Zstandard (BSD-3-Clause), [ulikunitz/xz](https://github.com/ulikunitz/xz) for LZMA (BSD-3-Clause), and [mewkiz/flac](https://github.com/mewkiz/flac) for FLAC (Unlicense). Huffman decoding and CD error-correction regeneration are implemented in LanDisc.
 
 ---
 
@@ -111,7 +121,7 @@ LanDisc's rule for game copy-protection checks is strict: **reproduce exactly wh
 | **Nero (`.nrg`)** | Yes (PR 2) | When stored | Yes | No | No | When stored | No | Yes |
 | **DiscJuggler (`.cdi`)** | Yes (PR 2) | When stored | Yes | No | No | No | No | Yes |
 | **cdrdao (`.toc`/`.bin`)** | Yes (PR 2) | When stored | Yes | No | No | When stored | No | Yes |
-| **MAME CHD (`.chd`)** | Yes (PR 3) | Yes (2448B CD frames) | Yes | No | No | No | No | Yes |
+| **MAME CHD (`.chd`)** | Yes | Yes (2448B CD frames) | Yes | No | No | No | No | Yes |
 
 - **Subchannel:** When an image stores 96-byte P-W subchannel (`.sub`, MDS/MDF inline packed 96B, BlindWrite linear 96B), `READ CD` and `READ SUB-CHANNEL` serve the recorded bytes verbatim—including intentionally invalid Q CRCs used by LibCrypt / SecuROM / SafeDisc.
 - **Bad-EDC & C2:** Sectors stored with an invalid EDC fail `READ(10)`/`READ(12)` with `MEDIUM ERROR / L-EC UNCORRECTABLE ERROR` (configurable via `reproduce_read_errors`). C2 error pointers are advertised in `GET CONFIGURATION` / Mode Page `0x2A` only when a companion `.c2` file exists.

@@ -22,6 +22,10 @@ A plain ISO can never keep the deliberately unreadable spots that some protectio
 - **READ TOC (formats 0, 1 and 2)** follows the track layout in the image, including audio tracks on mixed-mode discs. For a CloneCD image with a complete TOC whose logical sector 0 is the start of the disc, format 2 returns the recorded TOC entries, including extra session entries (see the [CloneCD format](https://problemkaputt.de/psxspx-cdrom-disk-images-ccd-img-sub-clonecd.htm)).
 - **C2 error bytes** come from a `.c2` file next to the image if there is one. Without it, bad sectors are reported with all C2 bits set. The drive only says it supports C2 pointers when a `.c2` file is present.
 
+## Making images
+
+[`landisc-rip`](disc-rip.md) copies a disc in a local drive to BIN/CUE with raw sectors and subchannel data, and stores sectors it cannot read with a bad EDC, so the iSCSI drive reproduces the read error.
+
 ## Read error recovery page
 
 The default for page **01h** is 00h. For an unreadable Mode 1 or Mode 2 sector, the drive transfers any good sectors before it, does not transfer the bad sector, and returns CHECK CONDITION 03/11/05 with the bad sector's LBA. Audio sectors have no EDC and are returned unchanged. Mode 2 Form 2 sectors use their optional EDC; if that EDC is zero, there is no stored EDC to check.

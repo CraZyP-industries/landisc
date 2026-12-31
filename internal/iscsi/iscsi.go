@@ -78,8 +78,13 @@ type Server struct {
 	// ReadErrorsOff lists library images (paths or file names) for which
 	// read-error reproduction is turned off.
 	ReadErrorsOff []string
-	Log           *slog.Logger
-	Slots         func() []Slot
+
+	// CD audio playback emulation state, one per slot.
+	audioMu     sync.Mutex
+	audioStates map[string]*audioState
+	clock       func() time.Time // test hook; nil means time.Now
+	Log         *slog.Logger
+	Slots       func() []Slot
 
 	mu       sync.Mutex
 	gens     map[string]uint64
@@ -624,6 +629,13 @@ func (cn *conn) scsi(h, data []byte) error {
 			return cn.check(itt, h, 0x05, 0x21, 0x00)
 		}
 		cn.setPosition(int64(lba) + int64(nblk) - 1)
+		// Audio sectors have no 2048-byte user data. A real drive refuses
+		// READ(10)/READ(12) there with ILLEGAL MODE FOR THIS TRACK.
+		for b := int64(lba); b < int64(lba)+int64(nblk); b++ {
+			if cn.audioSector(b) {
+				return cn.check(itt, h, 0x05, 0x64, 0x00)
+			}
+		}
 		buf := make([]byte, int(nblk)*2048)
 		sl, _ := cn.current()
 		f, err := os.Open(sl.ISOPath)
@@ -726,7 +738,26 @@ func (cn *conn) scsi(h, data []byte) error {
 		out := make([]byte, 8)
 		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
 
+	case 0x45, 0x47, 0xa5: // PLAY AUDIO (10), PLAY AUDIO MSF, PLAY AUDIO (12)
+		return cn.handlePlayAudio(itt, h, cdb, lunChanged)
+
+	case 0x48: // PLAY AUDIO TRACK INDEX
+		return cn.handlePlayTrackIndex(itt, h, cdb, lunChanged)
+
+	case 0x4b: // PAUSE/RESUME
+		return cn.handlePauseResume(itt, h, cdb, lunChanged)
+
+	case 0x4e: // STOP PLAY/SCAN
+		if ok, err := cn.audioReady(itt, h, lunChanged); !ok {
+			return err
+		}
+		cn.stopAudio()
+		return cn.good(itt, h)
+
 	case 0x1b, 0x1e, 0x35: // START STOP UNIT, PREVENT ALLOW, SYNCHRONIZE CACHE
+		if cdb[0] == 0x1b {
+			cn.stopAudio()
+		}
 		return cn.good(itt, h)
 
 	default:

@@ -1,5 +1,7 @@
 # Disk image formats
 
+> For the detailed optical disc container, UDF/ISO/HFS filesystem, iSCSI MMC drive profile, and copy-protection fidelity matrix, see [docs/FORMATS.md](FORMATS.md).
+
 LanDisc indexes every common retro optical, floppy, nibble/bitstream, flux and hard-disk image format. Each library entry says what kind of media it is and how LanDisc can serve it.
 
 ## How images are served

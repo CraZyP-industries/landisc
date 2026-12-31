@@ -67,23 +67,89 @@ type segment struct {
 
 // Disc is an opened raw disc image.
 type Disc struct {
-	Path     string
-	Format   string
-	segments []segment
-	files    []*os.File
-	sub      *os.File // CloneCD .sub, 96 bytes per sector
-	subBase  int64    // disc LBA of the first .sub sector
-	c2       *os.File // optional 294-byte C2 block per sector
-	Tracks   []Track
-	LeadOut  int64 // disc LBA of the lead-out
-	base     int64 // disc LBA of cooked sector 0
-	cooked   int64 // cooked sector count (matches the slot's disc.iso)
-	bad      []bool
-	badCount int
-	badReady bool
-	ids      identificationCache
-	ccdTOC   [][11]byte
-	b6tMCN   string
+	Path      string
+	Format    string
+	segments  []segment
+	files     []*os.File
+	sub       *os.File // CloneCD .sub, 96 bytes per sector
+	subBase   int64    // disc LBA of the first .sub sector
+	c2        *os.File // optional 294-byte C2 block per sector
+	Tracks    []Track
+	LeadOut   int64 // disc LBA of the lead-out
+	base      int64 // disc LBA of cooked sector 0
+	cooked    int64 // cooked sector count (matches the slot's disc.iso)
+	bad       []bool
+	badCount  int
+	badReady  bool
+	ids       identificationCache
+	ccdTOC    [][11]byte
+	b6tMCN    string
+	dpm       *DPM
+	cdText    []byte
+	dvdBCA    []byte
+	dvdStruct []byte
+	ecm       *ecmReader
+	chd       *chdReader
+}
+
+// DPM holds Data Position Measurement timing data recorded in an Alcohol MDS
+// (or similar) descriptor. Each entry is the measured angular/time delta for a
+// block of Resolution sectors starting at Start.
+type DPM struct {
+	Start      uint32
+	Resolution uint32
+	Entries    []uint32
+}
+
+// HasDPM reports whether the disc image recorded a DPM timing table.
+func (d *Disc) HasDPM() bool { return d != nil && d.dpm != nil && len(d.dpm.Entries) > 0 }
+
+// DPM returns the recorded DPM table, or nil when none was stored.
+func (d *Disc) DPM() *DPM {
+	if d == nil {
+		return nil
+	}
+	return d.dpm
+}
+
+// DPMValue returns the recorded DPM value for disc LBA, if covered and valid.
+func (d *Disc) DPMValue(lba int64) (uint32, bool) {
+	if !d.HasDPM() || d.dpm.Resolution == 0 || lba < int64(d.dpm.Start) {
+		return 0, false
+	}
+	idx := (uint64(lba) - uint64(d.dpm.Start)) / uint64(d.dpm.Resolution)
+	if idx >= uint64(len(d.dpm.Entries)) {
+		return 0, false
+	}
+	v := d.dpm.Entries[idx]
+	if v == 0xffffffff {
+		return 0, false
+	}
+	return v, true
+}
+
+// CDText returns raw CD-TEXT bytes recorded by the image, or nil if none.
+func (d *Disc) CDText() []byte {
+	if d == nil || len(d.cdText) == 0 {
+		return nil
+	}
+	return append([]byte(nil), d.cdText...)
+}
+
+// DVDBCA returns raw DVD Burst Cutting Area bytes recorded by the image, or nil if none.
+func (d *Disc) DVDBCA() []byte {
+	if d == nil || len(d.dvdBCA) == 0 {
+		return nil
+	}
+	return append([]byte(nil), d.dvdBCA...)
+}
+
+// DVDStruct returns raw DVD Physical Format structure bytes recorded by the image, or nil if none.
+func (d *Disc) DVDStruct() []byte {
+	if d == nil || len(d.dvdStruct) == 0 {
+		return nil
+	}
+	return append([]byte(nil), d.dvdStruct...)
 }
 
 func sibling(path, ext string) string {
@@ -119,6 +185,18 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		err = d.openMDS(path)
 	case ".b6t", ".b5t":
 		err = d.openB6T(path)
+	case ".nrg":
+		err = d.openNRG(path)
+	case ".cdi":
+		err = d.openCDI(path)
+	case ".mdx":
+		err = d.openMDX(path)
+	case ".toc":
+		err = d.openTOC(path)
+	case ".ecm":
+		err = d.openECM(path)
+	case ".chd":
+		err = d.openCHD(path)
 	default:
 		err = d.openBare(path)
 	}
@@ -126,7 +204,7 @@ func Open(path string, cookedSectors int64) (*Disc, error) {
 		d.Close()
 		return nil, err
 	}
-	if len(d.segments) == 0 {
+	if len(d.segments) == 0 && d.ecm == nil && d.chd == nil {
 		d.Close()
 		return nil, ErrNotRaw
 	}
@@ -148,6 +226,14 @@ func (d *Disc) Close() error {
 	if d.c2 != nil {
 		d.c2.Close()
 		d.c2 = nil
+	}
+	if d.ecm != nil {
+		d.ecm.Close()
+		d.ecm = nil
+	}
+	if d.chd != nil {
+		d.chd.Close()
+		d.chd = nil
 	}
 	return nil
 }
@@ -228,6 +314,9 @@ func (d *Disc) openC2() {
 // HasSubchannel reports whether stored subchannel data is available.
 func (d *Disc) HasSubchannel() bool {
 	if d.sub != nil {
+		return true
+	}
+	if d.chd != nil && !d.chd.isDVD && d.chd.unitBytes == chdCDFrame {
 		return true
 	}
 	for _, s := range d.segments {
@@ -502,6 +591,33 @@ func (d *Disc) locate(dlba int64) (segment, int64, bool) {
 // RawSector reads the 2352-byte sector at cooked LBA lba. ok is false when
 // the sector is not stored in the image.
 func (d *Disc) RawSector(lba int64) (sec []byte, audio bool, ok bool) {
+	if d.ecm != nil {
+		dlba := lba + d.base
+		if dlba < 0 || dlba >= d.LeadOut {
+			return nil, false, false
+		}
+		buf := make([]byte, rawSector)
+		n, _ := d.ecm.ReadAt(buf, dlba*rawSector)
+		if n < rawSector {
+			return nil, false, false
+		}
+		return buf, d.audioAt(dlba), true
+	}
+	if d.chd != nil {
+		dlba := lba + d.base
+		tm, frameIdx, found := d.chd.locateFrame(dlba)
+		if !found {
+			return nil, false, false
+		}
+		unit, err := d.chd.readUnit(frameIdx)
+		if err != nil {
+			return nil, false, false
+		}
+		if d.chd.isDVD || len(unit) == 2048 {
+			return expandSector(storeUser2048, unit[:2048], dlba, false), false, true
+		}
+		return unit[:rawSector], tm.audio, true
+	}
 	s, off, found := d.locate(lba + d.base)
 	if !found {
 		return nil, false, false
@@ -541,6 +657,17 @@ func (d *Disc) audioAt(dlba int64) bool {
 // or nil when the image has none.
 func (d *Disc) Subchannel(lba int64) []byte {
 	dlba := lba + d.base
+	if d.chd != nil && !d.chd.isDVD && d.chd.unitBytes == chdCDFrame {
+		_, frameIdx, found := d.chd.locateFrame(dlba)
+		if !found {
+			return nil
+		}
+		unit, err := d.chd.readUnit(frameIdx)
+		if err != nil || len(unit) < chdCDFrame {
+			return nil
+		}
+		return unpackSub(unit[rawSector:chdCDFrame])
+	}
 	if d.sub != nil {
 		buf := make([]byte, subSize)
 		n, _ := d.sub.ReadAt(buf, (dlba-d.subBase)*subSize)

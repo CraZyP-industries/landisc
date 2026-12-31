@@ -78,6 +78,14 @@ type Server struct {
 	// ReadErrorsOff lists library images (paths or file names) for which
 	// read-error reproduction is turned off.
 	ReadErrorsOff []string
+	// Vendor, Product, Revision customize standard INQUIRY strings (8, 16, 4 ASCII chars).
+	Vendor   string
+	Product  string
+	Revision string
+	// Profile forces an MMC profile ("cd", "dvd", "bd", "hddvd", or ""/"auto").
+	Profile string
+	// ProfileOverrides maps library paths or file names to an MMC profile.
+	ProfileOverrides map[string]string
 
 	// CD audio playback emulation state, one per slot.
 	audioMu     sync.Mutex
@@ -93,6 +101,7 @@ type Server struct {
 	gaps     map[string]*gapState
 	raw      rawState
 	recovery recoveryState
+	profiles profileState
 }
 
 type gapState struct {
@@ -147,19 +156,20 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 }
 
 type conn struct {
-	s         *Server
-	c         net.Conn
-	r         *bufio.Reader
-	id        string
-	discovery bool
-	target    string
-	slot      string
-	pendingUA bool
-	statSN    uint32
-	expCmdSN  uint32
-	cmdSNInit bool
-	maxRecv   int
-	position  discPosition
+	s           *Server
+	c           net.Conn
+	r           *bufio.Reader
+	id          string
+	discovery   bool
+	target      string
+	slot        string
+	pendingUA   bool
+	statSN      uint32
+	expCmdSN    uint32
+	cmdSNInit   bool
+	maxRecv     int
+	position    discPosition
+	readSpeedKB uint16
 }
 
 func (s *Server) serveConn(nc net.Conn) {
@@ -514,12 +524,20 @@ func putTrackAddr(dst []byte, lba uint32, msf bool) {
 	binary.BigEndian.PutUint32(dst, lba)
 }
 
-func (cn *conn) mediumBlocks() uint32 {
+func (cn *conn) mediumBlocks64() uint64 {
 	size := cn.mediumSize()
 	if size <= 0 {
 		return 0
 	}
-	return uint32((size + 2047) / 2048)
+	return uint64((size + 2047) / 2048)
+}
+
+func (cn *conn) mediumBlocks() uint32 {
+	b := cn.mediumBlocks64()
+	if b > 0xffffffff {
+		return 0xffffffff
+	}
+	return uint32(b)
 }
 
 func (cn *conn) scsi(h, data []byte) error {
@@ -730,8 +748,52 @@ func (cn *conn) scsi(h, data []byte) error {
 	case 0x15, 0x55: // MODE SELECT (6), MODE SELECT (10)
 		return cn.handleModeSelect(itt, h, cdb, data)
 
+	case 0x9e: // SERVICE ACTION IN (16) -> READ CAPACITY (16)
+		if cdb[1]&0x1f != 0x10 {
+			return cn.check(itt, h, 0x05, 0x24, 0x00)
+		}
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		blocks := cn.mediumBlocks64()
+		if blocks > 0 {
+			blocks--
+		}
+		allocLen := int(binary.BigEndian.Uint32(cdb[10:14]))
+		out := make([]byte, 32)
+		binary.BigEndian.PutUint64(out[0:8], blocks)
+		binary.BigEndian.PutUint32(out[8:12], 2048)
+		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+
+	case 0xa3: // SEND KEY (CSS/AACS/CPRM authentication not supported)
+		return cn.check(itt, h, 0x05, 0x20, 0x00)
+
+	case 0xa4: // REPORT KEY (RPC state format 0x08 only)
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		return cn.handleReportKey(itt, h, cdb)
+
 	case 0xac: // GET PERFORMANCE
 		return cn.handleGetPerformance(itt, h, cdb)
+
+	case 0xad: // READ DISC STRUCTURE
+		if lunChanged {
+			cn.pendingUA = true
+			return cn.check(itt, h, 0x06, 0x28, 0x00)
+		}
+		if !cn.mediumReady() {
+			return cn.check(itt, h, 0x02, 0x3a, 0x00)
+		}
+		return cn.handleReadDiscStructure(itt, h, cdb)
+
+	case 0xbb: // SET CD SPEED
+		return cn.handleSetCDSpeed(itt, h, cdb)
 
 	case 0xbd: // MECHANISM STATUS
 		allocLen := int(binary.BigEndian.Uint16(cdb[8:10]))
@@ -786,9 +848,9 @@ func (cn *conn) handleInquiry(itt uint32, h, cdb []byte) error {
 		inq[2] = 0x05 // SPC-3
 		inq[3] = 0x02 // response data format 2
 		inq[4] = 31
-		copy(inq[8:], "LanDisc ")
-		copy(inq[16:], "Virtual CD-ROM  ")
-		copy(inq[32:], "0.4 ")
+		putASCIIField(inq[8:16], cn.s.Vendor, "LanDisc ")
+		putASCIIField(inq[16:32], cn.s.Product, "Virtual CD-ROM  ")
+		putASCIIField(inq[32:36], cn.s.Revision, "0.4 ")
 		return cn.dataIn(itt, h, clampAlloc(inq, allocLen), statusGood)
 	}
 
@@ -904,8 +966,33 @@ func (cn *conn) handleReadTOC(itt uint32, h, cdb []byte) error {
 		copy(out[37:48], []byte{1, 0x14, 0, 0x01, 0, 0, 0, 0, 0, 2, 0})
 		return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
 
+	case 0x05: // CD-TEXT (served verbatim only when recorded in the image)
+		if _, d := cn.rawDisc(); d != nil {
+			if cdt := d.CDText(); len(cdt) > 0 {
+				out := make([]byte, 4+len(cdt))
+				binary.BigEndian.PutUint16(out[0:2], uint16(len(cdt)+2))
+				copy(out[4:], cdt)
+				return cn.dataIn(itt, h, clampAlloc(out, allocLen), statusGood)
+			}
+		}
+		return cn.check(itt, h, 0x05, 0x24, 0x00)
+
 	default:
 		return cn.check(itt, h, 0x05, 0x24, 0x00)
+	}
+}
+
+func putASCIIField(dst []byte, val, fallback string) {
+	s := val
+	if s == "" {
+		s = fallback
+	}
+	for i := range dst {
+		if i < len(s) {
+			dst[i] = s[i]
+		} else {
+			dst[i] = ' '
+		}
 	}
 }
 
@@ -920,19 +1007,32 @@ func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
 		current bool
 		data    []byte
 	}
+	prof := cn.activeProfile()
 	curBit := byte(0)
 	if ready {
 		curBit = 0x01
 	}
-	dvd := ready && cn.isDVD()
-	profileList := []byte{0x00, 0x00, 0x03, 0x04, 0x00, 0x08, curBit, 0x00}
-	if dvd {
-		profileList = []byte{0x00, 0x00, 0x03, 0x04, 0x00, 0x10, curBit, 0x00}
+	profCur := func(p uint16) byte {
+		if ready && prof == p {
+			return 0x01
+		}
+		return 0x00
 	}
-	cdReadFeature := []byte{0x00, 0x1e, curBit, 0x04, 0x00, 0x00, 0x00, 0x00}
+	profileList := []byte{
+		0x00, 0x00, 0x03, 0x10, // Feature 0x0000, Persistent+Current, 4 profiles * 4B = 16B
+		0x00, 0x08, profCur(ProfileCD), 0x00, // CD-ROM
+		0x00, 0x10, profCur(ProfileDVD), 0x00, // DVD-ROM
+		0x00, 0x40, profCur(ProfileBD), 0x00, // BD-ROM
+		0x00, 0x50, profCur(ProfileHDDVD), 0x00, // HD DVD-ROM
+	}
+	cdReadFeature := []byte{0x00, 0x1e, profCur(ProfileCD), 0x04, 0x00, 0x00, 0x00, 0x00}
 	if _, d := cn.rawDisc(); d != nil && d.HasC2() {
 		cdReadFeature[4] |= 0x02 // C2 Flags, only when a stored C2 file exists
 	}
+	dvdReadFeature := []byte{0x00, 0x1f, profCur(ProfileDVD), 0x04, 0x01, 0x00, 0x00, 0x00} // Multi110=1
+	bdReadFeature := []byte{0x00, 0x40, profCur(ProfileBD), 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
+	hddvdReadFeature := []byte{0x00, 0x50, profCur(ProfileHDDVD), 0x04, 0x00, 0x00, 0x00, 0x00}
+
 	features := []feature{
 		{
 			code:    0x0000, // Profile List
@@ -961,18 +1061,29 @@ func (cn *conn) handleGetConfiguration(itt uint32, h, cdb []byte) error {
 		},
 		{
 			code:    0x001e, // CD Read
-			current: ready,
+			current: ready && prof == ProfileCD,
 			data:    cdReadFeature,
+		},
+		{
+			code:    0x001f, // DVD Read
+			current: ready && prof == ProfileDVD,
+			data:    dvdReadFeature,
+		},
+		{
+			code:    0x0040, // BD Read
+			current: ready && prof == ProfileBD,
+			data:    bdReadFeature,
+		},
+		{
+			code:    0x0050, // HD DVD Read
+			current: ready && prof == ProfileHDDVD,
+			data:    hddvdReadFeature,
 		},
 	}
 
 	out := make([]byte, 8)
 	if ready {
-		if dvd {
-			binary.BigEndian.PutUint16(out[6:8], 0x0010) // Profile: DVD-ROM
-		} else {
-			binary.BigEndian.PutUint16(out[6:8], 0x0008) // Profile: CD-ROM
-		}
+		binary.BigEndian.PutUint16(out[6:8], prof)
 	}
 	for _, f := range features {
 		if f.code < startFeature {
@@ -1087,17 +1198,22 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 		recovery = recoveryPage{0x01, 0x0a, recoveryChange, 0xff}
 	}
 	page01 := recovery[:]
+	page0d := []byte{0x0d, 0x06, 0x00, 0x05, 0x00, 0x3c, 0x00, 0x4b} // CD Device Parameters: 60 s/m, 75 f/s
 	page0e := cn.audioControlPage()
-	// Page 0x2A: MM Capabilities and Mechanical Status (read-only CD-ROM, tray, lock, eject)
+	curSpeed := uint16(0x1b90) // default 40x (~7056 KB/s)
+	if cn.readSpeedKB > 0 {
+		curSpeed = cn.readSpeedKB
+	}
+	// Page 0x2A: MM Capabilities and Mechanical Status (read-only CD/DVD/BD, tray, lock, eject)
 	page2a := []byte{
 		0x2a, 0x18, // page code 0x2A, page length 24
-		0x01, 0x00, // reads CD-R/CD-ROM, writes nothing
-		0x00, 0x00, // mode 2/multi-session flags
+		0x09, 0x00, // reads CD-R/CD-ROM (0x01) + DVD-ROM (0x08), writes nothing
+		0x71, 0x00, // audio play (0x01) | mode 2 form 1 (0x10) | mode 2 form 2 (0x20) | multi-session (0x40)
 		0x29, 0x00, // tray loading (1<<5) | eject (1<<3) | lock (1<<0)
 		0x1b, 0x90, // max read speed ~7056 KB/s (40x)
 		0x00, 0x00, // volume levels
 		0x00, 0x80, // buffer size 128 KB
-		0x1b, 0x90, // current read speed
+		byte(curSpeed >> 8), byte(curSpeed), // current read speed
 		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 	}
 	if _, d := cn.rawDisc(); d != nil {
@@ -1114,6 +1230,9 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 	}
 
 	if pc == 1 {
+		for i := 2; i < len(page0d); i++ {
+			page0d[i] = 0
+		}
 		for i := 2; i < len(page0e); i++ {
 			page0e[i] = 0
 		}
@@ -1127,12 +1246,15 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 		// Header only
 	case 0x01:
 		pages = append(pages, page01...)
+	case 0x0d:
+		pages = append(pages, page0d...)
 	case 0x0e:
 		pages = append(pages, page0e...)
 	case 0x2a:
 		pages = append(pages, page2a...)
 	case 0x3f:
 		pages = append(pages, page01...)
+		pages = append(pages, page0d...)
 		pages = append(pages, page0e...)
 		pages = append(pages, page2a...)
 	default:
@@ -1165,13 +1287,10 @@ func (cn *conn) mediumReady() bool {
 	return err == nil && st.Size() > 0
 }
 
-// cdMaxBlocks is the largest cooked image still reported as a CD-ROM.
-// A 99-minute CD holds about 445,500 sectors; anything bigger is a DVD image.
-const cdMaxBlocks = 450000
-
-// isDVD reports whether the loaded image is too large to be a CD.
+// isDVD reports whether the loaded image uses a DVD, BD, or HD DVD profile.
 func (cn *conn) isDVD() bool {
-	return cn.mediumBlocks() > cdMaxBlocks
+	p := cn.activeProfile()
+	return p == ProfileDVD || p == ProfileBD || p == ProfileHDDVD
 }
 
 func (cn *conn) mediumSize() int64 {

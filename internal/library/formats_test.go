@@ -215,7 +215,7 @@ func TestRegistryComplete(t *testing.T) {
 		".adf", ".adz", ".dms", ".ipf", ".hdf",
 		".atr", ".atx", ".xfd", ".dcm", ".pro", ".st", ".stx", ".msa", ".dim",
 		".ssd", ".dsd", ".adl", ".trd", ".scl", ".d88", ".nfd", ".hdm", ".jv1", ".jv3", ".dmk",
-		".hfe", ".scp", ".mfm", ".dfi", ".ufi",
+		".hfe", ".scp", ".mfm", ".dfi", ".ufi", ".mdx", ".toc", ".ecm",
 	}
 	for _, e := range want {
 		if !IsImageExtension(e) || !IsImageExtension(upper(e)) {

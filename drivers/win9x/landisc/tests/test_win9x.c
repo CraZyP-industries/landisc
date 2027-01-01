@@ -133,8 +133,19 @@ static void test_vxd_state_machine(void) {
     LANDISC9X_SCSI_REQUEST req;
     uint32_t retb = 0;
 
-    /* VMM init + IOS AEP_INITIALIZE */
+    /* Sys_Critical_Init, Device_Init, Init_Complete, Sys_Dynamic_Device_Init: 0 = carry clear */
+    CHECK(landisc9x_vmm_dispatch(0x0000u, 0, NULL) == 0);
+    CHECK(landisc9x_vmm_dispatch(0x0001u, 0, NULL) == 0);
+    CHECK(landisc9x_vmm_dispatch(0x0002u, 0, NULL) == 0);
     CHECK(landisc9x_vmm_dispatch(0x001Bu, 0, NULL) == 0);
+
+    /* CreateFile / CloseHandle must succeed without writing through the packet's pointers */
+    retb = 0xA5A5A5A5u;
+    CHECK(call_dioc(LANDISC9X_DIOC_GETVERSION, NULL, 0, NULL, 0, &retb) == 0);
+    CHECK(call_dioc(LANDISC9X_DIOC_CLOSEHANDLE, NULL, 0, NULL, 0, &retb) == 0);
+    CHECK(retb == 0xA5A5A5A5u);
+
+    /* IOS AEP_INITIALIZE */
     memset(&aep, 0, sizeof(aep));
     aep.Func = LD9X_AEP_INITIALIZE;
     landisc9x_handle_aep(&aep);

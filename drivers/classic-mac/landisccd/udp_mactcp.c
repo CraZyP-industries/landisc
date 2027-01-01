@@ -99,10 +99,11 @@ int mac_udp_mactcp_init(MacUDPTransport *t) {
     err = OpenDriver(kIPPName, &ref);
     if (err != noErr) return 0;
 
-    ms = (MacTCPUDPState *)NewPtrClear(sizeof(MacTCPUDPState));
+    /* System heap: the driver outlives the installer app, whose heap is freed on quit. */
+    ms = (MacTCPUDPState *)NewPtrSysClear(sizeof(MacTCPUDPState));
     if (!ms) return 0;
 
-    ms->rcv_buf = NewPtr(MACTCP_UDP_BUF_SIZE);
+    ms->rcv_buf = NewPtrSys(MACTCP_UDP_BUF_SIZE);
     if (!ms->rcv_buf) {
         DisposePtr((Ptr)ms);
         return 0;

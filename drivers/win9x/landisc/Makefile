@@ -11,7 +11,7 @@ PYTHON       ?= python3
 VXD_CFLAGS   = -Os -Wall -Wextra -Werror -march=i386 -ffreestanding -fno-pic \
                -fno-stack-protector -mno-stack-arg-probe
 
-WIN_CFLAGS   = -Os -Wall -Wextra -Werror -DWINVER=0x0400 -D_WIN32_WINNT=0x0400 -DWIN32_LEAN_AND_MEAN
+WIN_CFLAGS   = -Os -Wall -Wextra -Werror -DWINVER=0x0400 -D_WIN32_WINNT=0x0400 -DWIN32_LEAN_AND_MEAN -D__USE_MINGW_ANSI_STDIO=0
 WIN_LDFLAGS  = -s -Wl,--subsystem,console:4.0
 
 TARGETS      = LANDISC.VXD LANDISC.PDR landisc9x.exe landisc9xctl.exe
@@ -46,14 +46,20 @@ iscsi9x_client_win.o: service/iscsi9x_client.c service/iscsi9x_client.h shared/l
 landisc9x.o: service/landisc9x.c service/iscsi9x_client.h shared/landisc9x_ioctl.h shared/scsi9x_util.h
 	$(CC) $(WIN_CFLAGS) -c service/landisc9x.c -o $@
 
-landisc9x.exe: landisc9x.o iscsi9x_client_win.o scsi9x_util_win.o
-	$(CC) $(WIN_LDFLAGS) -o $@ landisc9x.o iscsi9x_client_win.o scsi9x_util_win.o -lwsock32
+win95_crt.o: service/win95_crt.c
+	$(CC) $(WIN_CFLAGS) -c service/win95_crt.c -o $@
+
+win95_crt_thunks.o: service/win95_crt_thunks.S
+	$(CC) -c service/win95_crt_thunks.S -o $@
+
+landisc9x.exe: landisc9x.o iscsi9x_client_win.o scsi9x_util_win.o win95_crt.o win95_crt_thunks.o
+	$(CC) -nostdlib $(WIN_LDFLAGS) -e _ld9x_entry -o $@ landisc9x.o iscsi9x_client_win.o scsi9x_util_win.o win95_crt.o win95_crt_thunks.o -lkernel32 -lwsock32
 
 landisc9xctl.o: ctl/landisc9xctl.c service/iscsi9x_client.h shared/landisc9x_ioctl.h
 	$(CC) $(WIN_CFLAGS) -c ctl/landisc9xctl.c -o $@
 
-landisc9xctl.exe: landisc9xctl.o iscsi9x_client_win.o scsi9x_util_win.o
-	$(CC) $(WIN_LDFLAGS) -o $@ landisc9xctl.o iscsi9x_client_win.o scsi9x_util_win.o -lwsock32
+landisc9xctl.exe: landisc9xctl.o iscsi9x_client_win.o scsi9x_util_win.o win95_crt.o win95_crt_thunks.o
+	$(CC) -nostdlib $(WIN_LDFLAGS) -e _ld9x_entry -o $@ landisc9xctl.o iscsi9x_client_win.o scsi9x_util_win.o win95_crt.o win95_crt_thunks.o -lkernel32 -lwsock32
 
 test:
 	$(HOSTCC) -std=c99 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -pthread \

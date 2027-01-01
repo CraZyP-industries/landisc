@@ -1,6 +1,8 @@
 # Native Windows 95 / 98 / ME CD-ROM Driver Design
 
-Status: **Implemented (cross-compiled LE VxD/PDR + Win32 9x binaries + unit/loopback & live Go iSCSI tests on Linux; awaiting live Win95/98/ME VM test)**
+Status: **In progress. The VxD and Win32 tools build and pass their Linux tests, but the VxD has not yet loaded on real Windows 95.**
+
+Not implemented yet: registration with the I/O Supervisor. `LANDISC.PDR` is a copy of `LANDISC.VXD`; it has no Driver Registration Packet (`DRP`), no `ILB`, and never calls `IOS_Register`, and `DDB_Reference_Data` (where IOS looks for the `DRP`) is 0. Windows therefore cannot show a CD-ROM drive letter through this driver yet, even once the VxD loads. Do not copy `LANDISC.PDR` to `IOSUBSYS` until that exists. The IOS behavior described below is the design, not the current state.
 
 ## 1. Goals
 
@@ -25,9 +27,9 @@ Windows 95/98/ME has no Microsoft iSCSI Initiator, and implementing a full TCP/I
 Instead, we use a clean two-layer architecture tailored specifically to Windows 9x:
 
 1. **Ring 0 — `LANDISC.VXD` / `LANDISC.PDR` (32-bit Linear Executable `LE` VxD)**:
-   - Standard Windows 9x Device Descriptor Block (`DDB`, `DDB_SDK_Version = 0x0400`, `DDB_Name = "LANDISC "`) exported as Resident Name ordinal 1.
+   - Standard Windows 9x Device Descriptor Block (`DDB`, `DDB_SDK_Version = 0x0400`, `DDB_Name = "LANDISC "`) exported as `LANDISC_DDB`, ordinal 1, in the non-resident name table.
    - Handles VMM system control messages (`DEVICE_INIT`, `SYS_DYNAMIC_DEVICE_INIT`, `SYS_DYNAMIC_DEVICE_EXIT`, `SYSTEM_EXIT`, and `W32_DEVICEIOCONTROL`).
-   - Registers as an IOS Port Driver (`DRP` / `AEP` / `DCB` / `IOP`) for up to 8 virtual CD-ROM units (`DCB_type_cdrom`, 2048-byte sectors, removable, read-only).
+   - (Planned) Registers as an IOS Port Driver (`DRP` / `AEP` / `DCB` / `IOP`) for up to 8 virtual CD-ROM units (`DCB_type_cdrom`, 2048-byte sectors, removable, read-only).
    - Translates IOS `IOR` requests (`IOR_READ`, `IOR_SCSI_PASS_THROUGH`, `IOR_GEN_IOCTL`, `IOR_COMPUTE_GEOM`, `IOR_MEDIA_CHECK`, `IOR_MEDIA_CHECK_RESET`) into standard SCSI CDBs and queues them to the user-mode bridge via `W32_DEVICEIOCONTROL` (`IOCTL_LANDISC9X_FETCH_REQUEST` / `IOCTL_LANDISC9X_COMPLETE_REQUEST`).
 2. **Ring 3 — `landisc9x.exe` (Win32 95/98/ME Bridge Daemon) + `landisc9xctl.exe` (CLI)**:
    - Compiled for PE32 subsystem `4.00` (`-DWINVER=0x0400`) with zero NT-only APIs (no SCM, no `CreateNamedPipe` server — Windows 9x cannot create named pipe servers, so `landisc9x.exe` and `landisc9xctl.exe` communicate over a local TCP loopback socket on `127.0.0.1:2095`).
@@ -82,12 +84,14 @@ Standard GNU `ld` does not emit IBM/Microsoft 32-bit Linear Executable (`LE`) Vx
 1. `i686-w64-mingw32-gcc` and `i686-w64-mingw32-as` compile `vxd/vxd_entry.S`, `vxd/landisc9x_vxd.c`, and `shared/scsi9x_util.c` into a relocatable 32-bit i386 object (`-r`, flat single section with `DDB` at offset 0).
 2. `vxd/le_pack.py` reads the COFF section bytes and 32-bit `IMAGE_REL_I386_DIR32` relocations and emits a complete MZ + `LE` binary (`LANDISC.VXD` and identical `LANDISC.PDR`) containing:
    - 64-byte MZ header with `e_lfanew = 0x40`
-   - `LE` header (CPU i386 `0x0002`, OS Windows 386 `0x0004`, VxD flags `0x00038000`, 4096-byte pages)
-   - Object Table (Object 1: locked 32-bit readable/writable/executable resident segment)
-   - Object Page Table, Fixup Page Table, and 32-bit Internal Offset Fixup Records (`src=0x07`, `flags=0x10`)
-   - Resident Name Table (`LANDISC` -> ordinal 1) and Entry Table (ordinal 1 -> Object 1 offset 0 = `DDB`)
-   - Non-Resident Name Table (`CraZyP LanDisc Virtual CD-ROM Driver`)
-3. `le_pack.py --verify LANDISC.VXD` validates every header field, offset, DDB signature, and fixup record as part of CI.
+   - `LE` header (CPU i386 `0x0002`, OS Windows 386 `0x0004`, dynamic VxD flags `0x00038000`, 4096-byte pages, and the device ID and DDK version at `+0xC0`/`+0xC2` repeated from the DDB)
+   - Object Table (Object 1: preloaded 32-bit segment, flags `0x2045`, which VMM treats as locked memory)
+   - Object Page Table, Fixup Page Table, and 32-bit Internal Offset Fixup Records (`src=0x07`, 16-bit or 32-bit target offset). A fixup that crosses a page boundary is recorded in both pages
+   - Resident Name Table (module name `LANDISC`) and Entry Table (ordinal 1 -> Object 1 offset 0 = `DDB`)
+   - Non-Resident Name Table (description `CraZyP LanDisc Virtual CD-ROM Driver`, and `LANDISC_DDB` -> ordinal 1)
+3. `le_pack.py --verify LANDISC.VXD` validates the header fields, tables, DDB members, and fixup records as part of CI.
+
+`LANDISC_DDB` must match the Windows 95 `DDB` layout byte for byte: `DDB_SDK_Version` is the word at `+0x04`, `DDB_Req_Device_Number` the word at `+0x06`, `DDB_Name` starts at `+0x0C`, and `DDB_Control_Proc` is at `+0x18`.
 
 ## 5. Control CLI (`landisc9xctl.exe`)
 

@@ -325,11 +325,13 @@ uint32_t landisc9x_handle_dioc(LD9X_DIOC_PARAMS *p) {
     if (!g_initialized) landisc9x_reset_state();
 
     code = p->dwIoControlCode;
-    if (p->lpcbBytesReturned) *(p->lpcbBytesReturned) = 0;
 
+    /* VWIN32 sends these for CreateFile/CloseHandle, which carry no caller buffers,
+     * so the pointer members of the packet must not be touched. */
     if (code == LANDISC9X_DIOC_GETVERSION || code == LANDISC9X_DIOC_CLOSEHANDLE) {
         return 0u;
     }
+    if (p->lpcbBytesReturned) *(p->lpcbBytesReturned) = 0;
 
     switch (code) {
     case IOCTL_LANDISC9X_ATTACH_UNIT: {

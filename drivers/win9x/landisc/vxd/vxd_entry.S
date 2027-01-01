@@ -10,29 +10,31 @@
     .section .vxd_ddb, "awx"
     .globl _LANDISC_DDB
 _LANDISC_DDB:
-    .long 0x00000000                /* +0x00 DDB_Next */
-    .word 0x0000                    /* +0x04 DDB_SDK_Version (0 on Win95 CD VxDs) */
-    .word 0x0400                    /* +0x06 DDK version 4.00, matching Win95 CD VxDs */
-    .word 0x0000                    /* +0x08 DDB_Req_Device_Number (UNDEFINED_DEVICE_ID) */
-    .byte 0x01                      /* +0x0A DDB_Dev_Major_Version */
-    .byte 0x00                      /* +0x0B DDB_Dev_Minor_Version */
-    .word 0x0000                    /* +0x0C DDB_Flags */
-    .ascii "LANDISC "               /* +0x0E DDB_Name (8 bytes, space-padded) */
-    .long 0x80000000                /* +0x16 DDB_Init_Order (UNDEFINED_INIT_ORDER) */
-    .long _landisc9x_control_proc   /* +0x1A DDB_Control_Proc */
-    .long 0x00000000                /* +0x1E DDB_V86_API_Proc */
-    .long 0x00000000                /* +0x22 DDB_PM_API_Proc */
-    .long 0x00000000                /* +0x26 DDB_V86_API_CSIP */
-    .long 0x00000000                /* +0x2A DDB_PM_API_CSIP */
-    .long 0x00000000                /* +0x2E DDB_Reference_Data */
-    .long 0x00000000                /* +0x32 DDB_Service_Table_Ptr */
-    .long 0x00000000                /* +0x36 DDB_Service_Table_Size */
-    .long 0x00000000                /* +0x3A DDB_Win32_Service_Table */
-    .long 0x00000000                /* +0x3E DDB_Prev */
-    .long 0x00000050                /* +0x42 DDB_Size (80 bytes, Win95 DDB) */
-    .long 0x00000000                /* +0x46 DDB_Reserved1 */
-    .long 0x00000000                /* +0x4A DDB_Reserved2 */
-    .word 0x0000                    /* +0x4E DDB_Reserved3 */
+    .long 0x00000000                /* +0x00 DDB_Next (filled in by VMM) */
+    .word 0x0400                    /* +0x04 DDB_SDK_Version (Windows 95 = 4.00) */
+    .word 0x0000                    /* +0x06 DDB_Req_Device_Number (no reserved ID) */
+    .byte 0x01                      /* +0x08 DDB_Dev_Major_Version */
+    .byte 0x00                      /* +0x09 DDB_Dev_Minor_Version */
+    .word 0x0000                    /* +0x0A DDB_Flags (owned by VMM) */
+    .ascii "LANDISC "               /* +0x0C DDB_Name (8 bytes, space-padded) */
+    .long 0x80000000                /* +0x14 DDB_Init_Order (no ordering requirement) */
+    .long _landisc9x_control_proc   /* +0x18 DDB_Control_Proc */
+    .long 0x00000000                /* +0x1C DDB_V86_API_Proc */
+    .long 0x00000000                /* +0x20 DDB_PM_API_Proc */
+    .long 0x00000000                /* +0x24 DDB_V86_API_CSIP */
+    .long 0x00000000                /* +0x28 DDB_PM_API_CSIP */
+    .long 0x00000000                /* +0x2C DDB_Reference_Data (an IOS driver puts its DRP here) */
+    .long 0x00000000                /* +0x30 DDB_Service_Table_Ptr */
+    .long 0x00000000                /* +0x34 DDB_Service_Table_Size */
+    .long 0x00000000                /* +0x38 DDB_Win32_Service_Table */
+    .long 0x50726576                /* +0x3C DDB_Prev (placeholder tag 'Prev') */
+    .long 0x00000050                /* +0x40 DDB_Size (80 bytes) */
+    .long 0x52737631                /* +0x44 DDB_Reserved1 (tag 'Rsv1') */
+    .long 0x52737632                /* +0x48 DDB_Reserved2 (tag 'Rsv2') */
+    .long 0x52737633                /* +0x4C DDB_Reserved3 (tag 'Rsv3') */
+    .if (. - _LANDISC_DDB) != 0x50
+    .error "LANDISC_DDB must be exactly 0x50 bytes"
+    .endif
 
     .text
     .globl _landisc9x_control_proc

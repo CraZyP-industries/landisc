@@ -31,3 +31,16 @@ jobs:
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o landiscd ./cmd/landiscd
           LANDISC_SERVER_DATA_DIR=/tmp/landisc LANDISC_LIBRARY_PATH=/tmp ./landiscd smbconf > /tmp/smb.conf
           testparm -s /tmp/smb.conf
+
+  win9x-driver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+      - name: Build
+        run: make -C drivers/win9x/landisc
+      - name: Verify LANDISC.VXD and LANDISC.PDR
+        run: make -C drivers/win9x/landisc verify
+      - name: Test
+        run: make -C drivers/win9x/landisc test

@@ -61,7 +61,12 @@ landisc9xctl.o: ctl/landisc9xctl.c service/iscsi9x_client.h shared/landisc9x_ioc
 landisc9xctl.exe: landisc9xctl.o iscsi9x_client_win.o scsi9x_util_win.o win95_crt.o win95_crt_thunks.o
 	$(CC) -nostdlib $(WIN_LDFLAGS) -e _ld9x_entry -o $@ landisc9xctl.o iscsi9x_client_win.o scsi9x_util_win.o win95_crt.o win95_crt_thunks.o -lkernel32 -lwsock32
 
+verify: LANDISC.VXD LANDISC.PDR
+	$(PYTHON) vxd/le_pack.py --verify LANDISC.VXD
+	$(PYTHON) vxd/le_pack.py --verify LANDISC.PDR
+
 test:
+	$(PYTHON) -B tests/test_le_pack.py
 	$(HOSTCC) -std=c99 -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror -pthread \
 		-o test_win9x tests/test_win9x.c vxd/landisc9x_vxd.c shared/scsi9x_util.c service/iscsi9x_client.c
 	./test_win9x
@@ -70,4 +75,4 @@ test:
 clean:
 	rm -f $(TARGETS) *.o *.pe test_win9x
 
-.PHONY: all test clean
+.PHONY: all verify test clean

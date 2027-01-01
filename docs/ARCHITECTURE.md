@@ -327,6 +327,8 @@ Notes:
   1. A swap or eject bumps the slot generation, which the target notices on the next command.
   2. If `iscsi.eject_delay` is greater than zero, the LUN reports no medium for that duration.
   3. The new disc becomes ready, and the next command reports UNIT ATTENTION "NOT READY TO READY CHANGE, MEDIUM MAY HAVE CHANGED".
+- The target tracks reported media generations per initiator, slot, and LUN across reconnects, separately for UNIT ATTENTION and GET EVENT STATUS NOTIFICATION. A new server instance treats each initiator's first contact as a possible media change.
+- While a slot is loading or ejecting, its media commands return NOT READY / LOGICAL UNIT IS IN PROCESS OF BECOMING READY (02/04/01). Other slots remain available.
 - Empty slot: the LUN reports no medium.
 - Clients: Windows 2000/XP (Microsoft iSCSI Initiator), Windows Vista+, Linux open-iscsi. There is no built-in macOS initiator, and DOS and Classic Mac have none.
 - Security: login uses `AuthMethod=None`; there is no CHAP. Access is open on the LAN, like the RetroNAS iSCSI module's demo mode. Document that it is for a private LAN only.

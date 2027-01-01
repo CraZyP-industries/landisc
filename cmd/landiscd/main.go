@@ -344,13 +344,13 @@ func runServe(args []string) error {
 			Profile: cfg.ISCSI.Profile, ProfileOverrides: cfg.ISCSI.ProfileOverrides,
 			Slots: func() []iscsi.Slot {
 				var out []iscsi.Slot
-				for _, st := range m.Slots() {
+				for _, st := range m.MediaSlots() {
 					iso := iscsi.SlotPath(m.SlotsDir(), st.Name)
 					src := ""
 					if st.Image != "" {
 						src = filepath.Join(lib.Root(), filepath.FromSlash(st.Image))
 					}
-					out = append(out, iscsi.Slot{Name: st.Name, ISOPath: iso, Generation: st.Generation, Loaded: st.State == "ready" && st.Image != "", SourcePath: src, Image: st.Image})
+					out = append(out, iscsi.Slot{Name: st.Name, ISOPath: iso, Generation: st.Generation, Loaded: st.State == "ready" && st.Image != "", SourcePath: src, Image: st.Image, Loading: st.Loading})
 				}
 				return out
 			},

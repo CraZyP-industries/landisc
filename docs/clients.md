@@ -167,7 +167,7 @@ Supported commands:
 | Command | Response |
 |---|---|
 | INQUIRY | Standard data (type 5, RMB set), VPD pages 0x00, 0x80 (serial `LANDISC-<SLOT>`), and 0x83 |
-| TEST UNIT READY | UNIT ATTENTION 06/28/00 once after a swap or eject; NOT READY 02/3A/00 when the slot is empty |
+| TEST UNIT READY | UNIT ATTENTION 06/28/00 once per initiator after a swap or eject (including across reconnects) and on first contact after a server restart; NOT READY 02/04/01 while loading; NOT READY 02/3A/00 when the slot is empty |
 | REQUEST SENSE | Current sense: media change, no medium, or no sense |
 | READ CAPACITY(10) | Last LBA and 2048-byte block size |
 | READ(10), READ(12) | 2048-byte sectors; LBA out of range returns 05/21/00 |

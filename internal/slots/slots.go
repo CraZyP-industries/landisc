@@ -50,6 +50,7 @@ type Slot struct {
 type slot struct {
 	Slot
 	mu       sync.Mutex
+	snapshot atomic.Pointer[slotSnapshot]
 	viewKey  string
 	imgSize  int64
 	imgMtime time.Time
@@ -116,6 +117,7 @@ func New(lib *library.Library, opts Options) (*Manager, error) {
 	}
 	for i, n := range opts.SlotNames {
 		s := &slot{Slot: Slot{Name: n, Number: i + 1, State: "empty"}}
+		s.publishSnapshot()
 		m.slots = append(m.slots, s)
 		if err := m.ensureSlotDir(s); err != nil {
 			return nil, err
@@ -251,6 +253,7 @@ func (m *Manager) Load(slotRef, imageRef, actor string) (Slot, error) {
 		s.mu.Lock()
 		s.LastError = err.Error()
 		cur := s.Slot
+		s.publishSnapshot()
 		s.mu.Unlock()
 		return cur, fmt.Errorf("%w: %v", ErrImageNotFound, err)
 	}
@@ -260,8 +263,12 @@ func (m *Manager) Load(slotRef, imageRef, actor string) (Slot, error) {
 	if img.MediaKind != "" && !img.Capabilities.OpticalSlot {
 		err := fmt.Errorf("%w: %s is a %s image (%s), not an optical disc, so it cannot be loaded into CD-ROM slot %s; download it as a file instead (for example over HTTP, SMB or AFP)", ErrNotOptical, img.Path, img.MediaKind, img.FormatID, s.Name)
 		s.LastError = err.Error()
+		s.publishSnapshot()
 		return s.Slot, err
 	}
+
+	s.beginChange()
+	defer s.publishSnapshot()
 
 	key := viewKey(img)
 	viewDir, entry, err := m.ensureView(key, img, full, s.Name)
@@ -309,6 +316,8 @@ func (m *Manager) Eject(slotRef, actor string) (Slot, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.beginChange()
+	defer s.publishSnapshot()
 	staging := filepath.Join(m.stagingDir(), fmt.Sprintf("%s-%d", s.Name, m.seq.Add(1)))
 	for _, sub := range []string{"pc", "mac"} {
 		if err := os.MkdirAll(filepath.Join(staging, sub), 0o755); err != nil {
@@ -749,6 +758,7 @@ func (m *Manager) Restore() error {
 		if ss.Image == "" {
 			s.mu.Lock()
 			s.Generation = ss.Generation
+			s.publishSnapshot()
 			s.mu.Unlock()
 			continue
 		}
@@ -760,6 +770,7 @@ func (m *Manager) Restore() error {
 			s.Generation = ss.Generation
 		}
 		s.LoadedBy = ss.LoadedBy
+		s.publishSnapshot()
 		s.mu.Unlock()
 	}
 	_ = m.saveState()

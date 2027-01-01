@@ -11,7 +11,8 @@
     .globl _LANDISC_DDB
 _LANDISC_DDB:
     .long 0x00000000                /* +0x00 DDB_Next */
-    .long 0x00000400                /* +0x04 DDB_SDK_Version (Win95 4.0) */
+    .word 0x0000                    /* +0x04 DDB_SDK_Version (0 on Win95 CD VxDs) */
+    .word 0x0400                    /* +0x06 DDK version 4.00, matching Win95 CD VxDs */
     .word 0x0000                    /* +0x08 DDB_Req_Device_Number (UNDEFINED_DEVICE_ID) */
     .byte 0x01                      /* +0x0A DDB_Dev_Major_Version */
     .byte 0x00                      /* +0x0B DDB_Dev_Minor_Version */

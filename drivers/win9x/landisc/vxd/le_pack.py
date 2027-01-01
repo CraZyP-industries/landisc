@@ -102,7 +102,7 @@ def build_le_vxd(code: bytes, fixups: list, mod_name: str = "LANDISC", desc: str
     le_base = 0x40
     le_hdr_size = 0xC4
 
-    obj_flags = 0x2047  # READ|WRITE|EXEC|PRELOAD|BIG(32-bit)|RESIDENT
+    obj_flags = 0x2045  # READ|EXEC|PRELOAD|BIG(32-bit), matching Win95 CD VxDs
     obj_table = struct.pack(
         "<IIIIII",
         len(code),
@@ -122,16 +122,13 @@ def build_le_vxd(code: bytes, fixups: list, mod_name: str = "LANDISC", desc: str
     rnt.append(len(mn))
     rnt.extend(mn)
     rnt.extend(struct.pack("<H", 0))
-    rnt.append(len(mn))
-    rnt.extend(mn)
-    rnt.extend(struct.pack("<H", 1))
     rnt.append(0)
 
     et = bytearray()
     et.append(1)
     et.append(3)
     et.extend(struct.pack("<H", 1))
-    et.append(0x01)
+    et.append(0x03)
     et.extend(struct.pack("<I", 0))
     et.append(0)
 
@@ -148,10 +145,17 @@ def build_le_vxd(code: bytes, fixups: list, mod_name: str = "LANDISC", desc: str
         fpt.extend(struct.pack("<I", len(frt)))
         for pg_off, target_off in per_page[pg]:
             frt.append(0x07)
-            frt.append(0x10)
-            frt.extend(struct.pack("<h", pg_off if pg_off < 0x8000 else pg_off - 0x10000))
-            frt.append(1)
-            frt.extend(struct.pack("<I", target_off))
+            # Win95 VxDs on the OSR2 CD use a 16-bit target offset (target flags 0).
+            if target_off > 0xFFFF:
+                frt.append(0x10)
+                frt.extend(struct.pack("<h", pg_off if pg_off < 0x8000 else pg_off - 0x10000))
+                frt.append(1)
+                frt.extend(struct.pack("<I", target_off))
+            else:
+                frt.append(0x00)
+                frt.extend(struct.pack("<h", pg_off if pg_off < 0x8000 else pg_off - 0x10000))
+                frt.append(1)
+                frt.extend(struct.pack("<H", target_off))
     fpt.extend(struct.pack("<I", len(frt)))
 
     imt = b""
@@ -175,6 +179,11 @@ def build_le_vxd(code: bytes, fixups: list, mod_name: str = "LANDISC", desc: str
     nrnt.append(len(db))
     nrnt.extend(db)
     nrnt.extend(struct.pack("<H", 0))
+    # Win95 locates the DDB through the non-resident export <module>_DDB, ordinal 1.
+    ddb_name = (mod_name + "_DDB").encode("ascii")
+    nrnt.append(len(ddb_name))
+    nrnt.extend(ddb_name)
+    nrnt.extend(struct.pack("<H", 1))
     nrnt.append(0)
 
     nrnt_file_off = le_base + loader_end
@@ -188,7 +197,7 @@ def build_le_vxd(code: bytes, fixups: list, mod_name: str = "LANDISC", desc: str
     struct.pack_into("<H", le, 0x08, 0x0002)      # CPU: i386
     struct.pack_into("<H", le, 0x0A, 0x0004)      # OS: Windows 386 (VxD)
     struct.pack_into("<I", le, 0x0C, 0)
-    struct.pack_into("<I", le, 0x10, 0x00038000)  # Module flags: VxD
+    struct.pack_into("<I", le, 0x10, 0x00038000)  # Module flags: dynamic VxD
     struct.pack_into("<I", le, 0x14, num_pages)
     struct.pack_into("<I", le, 0x28, PAGE_SIZE)
     struct.pack_into("<I", le, 0x2C, last_page_sz)
@@ -207,7 +216,9 @@ def build_le_vxd(code: bytes, fixups: list, mod_name: str = "LANDISC", desc: str
     struct.pack_into("<I", le, 0x80, data_pages_off)
     struct.pack_into("<I", le, 0x88, nrnt_file_off)
     struct.pack_into("<I", le, 0x8C, len(nrnt))
-    struct.pack_into("<I", le, 0xB8, 0x00000400)
+    struct.pack_into("<I", le, 0x84, num_pages)      # preload page count
+    struct.pack_into("<I", le, 0xB8, 0)               # no version resource
+    struct.pack_into("<H", le, 0xC2, 0x0400)          # VxD DDK version
 
     out = bytearray()
     out.extend(mz)
@@ -241,7 +252,7 @@ def verify_le_vxd(path: str) -> None:
     if cpu != 0x0002 or os_type != 0x0004 or (flags & 0x00020000) == 0:
         raise ValueError(f"Invalid LE VxD header fields: cpu={cpu} os={os_type} flags=0x{flags:X}")
     ddb = data[data_off:data_off + 0x50]
-    sdk_ver = struct.unpack_from("<I", ddb, 0x04)[0]
+    sdk_ver = struct.unpack_from("<H", ddb, 0x06)[0]  # DDK version word; Win95 CD VxDs store 0x0400 here
     name = ddb[0x0E:0x16]
     ctrl_proc = struct.unpack_from("<I", ddb, 0x1A)[0]
     if sdk_ver != 0x0400 or name != b"LANDISC " or ctrl_proc == 0 or ctrl_proc >= len(data) - data_off:

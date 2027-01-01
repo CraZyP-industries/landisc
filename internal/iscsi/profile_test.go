@@ -55,6 +55,7 @@ func newCustomMMCClient(t *testing.T, size int64, srv *Server, imageName, srcPat
 	m.c = nc
 	m.r = bufio.NewReader(nc)
 	login(t, nc, m.r, "InitiatorName=iqn.mmctest\x00SessionType=Normal\x00TargetName=iqn.2026-12.productions.crazyp.landisc:disc1\x00MaxRecvDataSegmentLength=65536\x00")
+	scsi(t, nc, m.r, []byte{0x03, 0, 0, 0, 18, 0}) // acknowledge initial media notification
 	return m
 }
 

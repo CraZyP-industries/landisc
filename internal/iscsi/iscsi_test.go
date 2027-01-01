@@ -107,6 +107,7 @@ func TestCDROMInquiryReadAndMediaChange(t *testing.T) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	login(t, c, r, "InitiatorName=iqn.test\x00SessionType=Normal\x00TargetName=iqn.2026-12.productions.crazyp.landisc:disc1\x00")
+	scsi(t, c, r, []byte{0x03, 0, 0, 0, 18, 0}) // acknowledge initial media notification
 
 	h, data := scsi(t, c, r, []byte{0x12, 0, 0, 0, 36, 0})
 	if h[0]&0x3f != opDataIn || len(data) < 1 || data[0]&0x1f != 0x05 {
@@ -174,6 +175,7 @@ func TestEjectDelayGapThenUnitAttention(t *testing.T) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	login(t, c, r, "InitiatorName=iqn.test\x00SessionType=Normal\x00TargetName=iqn.2026-12.productions.crazyp.landisc:disc1\x00")
+	scsi(t, c, r, []byte{0x03, 0, 0, 0, 18, 0}) // acknowledge initial media notification
 	h, _ := scsi(t, c, r, []byte{0x00})
 	if h[3] != statusGood {
 		t.Fatalf("initial tur status %x", h[3])
@@ -236,6 +238,7 @@ func TestEjectDelayCancelledByLaterSwap(t *testing.T) {
 	defer c.Close()
 	r := bufio.NewReader(c)
 	login(t, c, r, "InitiatorName=iqn.test\x00SessionType=Normal\x00TargetName=iqn.2026-12.productions.crazyp.landisc:disc1\x00")
+	scsi(t, c, r, []byte{0x03, 0, 0, 0, 18, 0}) // acknowledge initial media notification
 	scsi(t, c, r, []byte{0x00})
 	gen = 2
 	h, _ := scsi(t, c, r, []byte{0x00})
@@ -426,6 +429,7 @@ func TestWindowsMMCCommandsAndMultiPDURead(t *testing.T) {
 
 	// Negotiate small MaxRecvDataSegmentLength=4096 to exercise multi-PDU Data-In.
 	login(t, c, r, "InitiatorName=iqn.win2k\x00SessionType=Normal\x00TargetName=iqn.2026-12.productions.crazyp.landisc:disc1\x00MaxRecvDataSegmentLength=4096\x00")
+	scsi(t, c, r, []byte{0x03, 0, 0, 0, 18, 0}) // acknowledge initial media notification
 
 	// REPORT LUNS
 	h, data := scsiExp(t, c, r, []byte{0xa0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0}, 16)
@@ -504,7 +508,7 @@ func TestWindowsMMCCommandsAndMultiPDURead(t *testing.T) {
 
 	// GET EVENT STATUS NOTIFICATION (polled, media class 0x10)
 	h, data = scsiExp(t, c, r, []byte{0x4a, 0x01, 0, 0, 0x10, 0, 0, 0, 8, 0}, 8)
-	if h[3] != statusGood || len(data) != 8 || data[2] != 0x04 || data[4] != 0x00 || data[5] != 0x02 {
+	if h[3] != statusGood || len(data) != 8 || data[2] != 0x04 || data[4] != 0x02 || data[5] != 0x02 {
 		t.Fatalf("gesn initial status=%x data=%x", h[3], data)
 	}
 
@@ -596,6 +600,7 @@ func newMMCClient(t *testing.T, size int64, fill byte) *mmcClient {
 	m.c = c
 	m.r = bufio.NewReader(c)
 	login(t, c, m.r, "InitiatorName=iqn.mmctest\x00SessionType=Normal\x00TargetName=iqn.2026-12.productions.crazyp.landisc:disc1\x00MaxRecvDataSegmentLength=65536\x00")
+	scsi(t, c, m.r, []byte{0x03, 0, 0, 0, 18, 0}) // acknowledge initial media notification
 	return m
 }
 
@@ -1044,7 +1049,7 @@ func TestMMCDiscInfoEventsAndMisc(t *testing.T) {
 
 	gesn := []byte{0x4a, 1, 0, 0, 0x10, 0, 0, 0, 8, 0}
 	h, d = m.cmd(gesn, 8)
-	if h[3] != statusGood || len(d) != 8 || be16(d[0:2]) != 6 || d[2]&0x07 != 4 || d[3]&0x10 == 0 || d[4] != 0 || d[5] != 2 {
+	if h[3] != statusGood || len(d) != 8 || be16(d[0:2]) != 6 || d[2]&0x07 != 4 || d[3]&0x10 == 0 || d[4] != 2 || d[5] != 2 {
 		t.Fatalf("gesn initial status=%x data=%x", h[3], d)
 	}
 	// Not polled -> error

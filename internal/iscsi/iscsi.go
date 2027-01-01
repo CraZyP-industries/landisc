@@ -60,6 +60,8 @@ type Slot struct {
 	// sectors when the image stores them. Image is its library name.
 	SourcePath string
 	Image      string
+	// Loading means the slot is changing and its media must not be served.
+	Loading bool
 }
 
 // Server is an iSCSI CD-ROM target.
@@ -96,8 +98,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	gens     map[string]uint64
-	seen     map[string]map[string]uint64 // connection -> slot -> generation (TUR/UA)
-	seenGESN map[string]map[string]uint64 // connection -> slot -> generation (GESN)
+	media    mediaTracker // initiator, slot and LUN; survives disconnects
 	gaps     map[string]*gapState
 	raw      rawState
 	recovery recoveryState
@@ -156,20 +157,22 @@ func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 }
 
 type conn struct {
-	s           *Server
-	c           net.Conn
-	r           *bufio.Reader
-	id          string
-	discovery   bool
-	target      string
-	slot        string
-	pendingUA   bool
-	statSN      uint32
-	expCmdSN    uint32
-	cmdSNInit   bool
-	maxRecv     int
-	position    discPosition
-	readSpeedKB uint16
+	s             *Server
+	c             net.Conn
+	r             *bufio.Reader
+	id            string
+	initiator     string
+	discovery     bool
+	target        string
+	slot          string
+	pendingUA     bool
+	statSN        uint32
+	expCmdSN      uint32
+	cmdSNInit     bool
+	maxRecv       int
+	position      discPosition
+	readSpeedKB   uint16
+	reportedMedia *mediaKey // UA consumed by the current command
 }
 
 func (s *Server) serveConn(nc net.Conn) {
@@ -181,7 +184,6 @@ func (s *Server) serveConn(nc net.Conn) {
 		id:      nc.RemoteAddr().String(),
 		maxRecv: defaultMaxRecvDataSegment,
 	}
-	defer s.forgetConn(cn.id)
 	for {
 		h := make([]byte, 48)
 		if _, err := io.ReadFull(cn.r, h); err != nil {
@@ -223,13 +225,6 @@ func (s *Server) serveConn(nc net.Conn) {
 			return
 		}
 	}
-}
-
-func (s *Server) forgetConn(id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.seen, id)
-	delete(s.seenGESN, id)
 }
 
 func (cn *conn) noteCmdSN(h []byte) {
@@ -298,6 +293,9 @@ func (cn *conn) login(h, data []byte) error {
 	keys := parseText(data)
 	if keys["SessionType"] == "Discovery" {
 		cn.discovery = true
+	}
+	if v := keys["InitiatorName"]; v != "" {
+		cn.initiator = strings.ToLower(v)
 	}
 	if t := keys["TargetName"]; t != "" {
 		cn.target = t
@@ -431,7 +429,9 @@ func (cn *conn) logout(h []byte) error {
 func (cn *conn) current() (Slot, bool) {
 	for _, sl := range cn.s.Slots() {
 		if strings.EqualFold(sl.Name, cn.slot) {
-			cn.s.noteGeneration(sl)
+			if !sl.Loading {
+				cn.s.noteGeneration(sl)
+			}
 			return sl, true
 		}
 	}
@@ -569,13 +569,33 @@ func (cn *conn) scsi(h, data []byte) error {
 		}
 	}
 
-	// Commands that do not clear UNIT ATTENTION per SPC-3 / MMC-3.
+	cn.reportedMedia = nil
+	defer func() { cn.reportedMedia = nil }()
+	if sl, ok := cn.current(); ok && sl.Loading {
+		switch cdb[0] {
+		case 0x12: // INQUIRY
+			return cn.handleInquiry(itt, h, cdb)
+		case 0xa0: // REPORT LUNS
+			return cn.handleReportLuns(itt, h, cdb)
+		case 0x46: // GET CONFIGURATION
+			return cn.handleGetConfiguration(itt, h, cdb)
+		case 0x4a: // GET EVENT STATUS NOTIFICATION
+			return cn.handleGESN(itt, h, cdb)
+		case 0x03: // REQUEST SENSE
+			return cn.dataIn(itt, h, clampAlloc(senseData(0x02, 0x04, 0x01), int(cdb[4])), statusGood)
+		default:
+			// Keep pending media-change notifications until the load ends.
+			return cn.check(itt, h, 0x02, 0x04, 0x01)
+		}
+	}
+
+	// Only commands that deliver a UNIT ATTENTION consume it. Other commands,
+	// such as INQUIRY and GESN, leave it pending for the next media command.
 	var lunChanged bool
-	switch cdb[0] {
-	case 0x12, 0x46, 0x4a, 0xa0:
-		lunChanged = cn.peekMediaChanged()
-	default:
+	if reportsMediaChange(cdb) {
 		lunChanged = cn.mediaChanged()
+	} else {
+		lunChanged = cn.peekMediaChanged()
 	}
 
 	switch cdb[0] {
@@ -1280,7 +1300,7 @@ func (cn *conn) handleModeSense(itt uint32, h, cdb []byte) error {
 
 func (cn *conn) mediumReady() bool {
 	sl, ok := cn.current()
-	if !ok || !sl.Loaded || sl.ISOPath == "" || cn.s.inGap(sl.Name) {
+	if !ok || sl.Loading || !sl.Loaded || sl.ISOPath == "" || cn.s.inGap(sl.Name) {
 		return false
 	}
 	st, err := os.Stat(sl.ISOPath)
@@ -1305,66 +1325,6 @@ func (cn *conn) mediumSize() int64 {
 	return st.Size()
 }
 
-func (cn *conn) mediaChanged() bool {
-	return cn.mediaChangedMode(true)
-}
-
-func (cn *conn) peekMediaChanged() bool {
-	return cn.mediaChangedMode(false)
-}
-
-func (cn *conn) mediaChangedMode(consume bool) bool {
-	sl, ok := cn.current()
-	if !ok {
-		return false
-	}
-	if cn.s.inGap(sl.Name) {
-		return false
-	}
-	cn.s.mu.Lock()
-	defer cn.s.mu.Unlock()
-	if cn.s.seen == nil {
-		cn.s.seen = map[string]map[string]uint64{}
-	}
-	m := cn.s.seen[cn.id]
-	if m == nil {
-		m = map[string]uint64{}
-		cn.s.seen[cn.id] = m
-		m[sl.Name] = sl.Generation
-		return false
-	}
-	prev, ok := m[sl.Name]
-	if consume {
-		m[sl.Name] = sl.Generation
-	}
-	return ok && prev != sl.Generation
-}
-
-func (cn *conn) gesnMediaChanged() bool {
-	sl, ok := cn.current()
-	if !ok {
-		return false
-	}
-	if cn.s.inGap(sl.Name) {
-		return false
-	}
-	cn.s.mu.Lock()
-	defer cn.s.mu.Unlock()
-	if cn.s.seenGESN == nil {
-		cn.s.seenGESN = map[string]map[string]uint64{}
-	}
-	m := cn.s.seenGESN[cn.id]
-	if m == nil {
-		m = map[string]uint64{}
-		cn.s.seenGESN[cn.id] = m
-		m[sl.Name] = sl.Generation
-		return false
-	}
-	prev, ok := m[sl.Name]
-	m[sl.Name] = sl.Generation
-	return ok && prev != sl.Generation
-}
-
 func senseData(key, asc, ascq byte) []byte {
 	s := make([]byte, 18)
 	s[0] = 0x70
@@ -1380,7 +1340,17 @@ func (cn *conn) good(itt uint32, req []byte) error {
 }
 
 func (cn *conn) check(itt uint32, req []byte, key, asc, ascq byte) error {
-	return cn.scsiResp(itt, req, statusCheckCond, senseData(key, asc, ascq))
+	// A load may have started after the initial check for this command.
+	if key == 0x02 && asc == 0x3a && ascq == 0x00 {
+		if sl, ok := cn.current(); ok && sl.Loading {
+			asc, ascq = 0x04, 0x01
+		}
+	}
+	err := cn.scsiResp(itt, req, statusCheckCond, senseData(key, asc, ascq))
+	if err != nil && key == 0x06 && asc == 0x28 && cn.reportedMedia != nil {
+		cn.restoreMediaChange(*cn.reportedMedia)
+	}
+	return err
 }
 
 func (cn *conn) scsiResp(itt uint32, req []byte, status byte, sense []byte) error {

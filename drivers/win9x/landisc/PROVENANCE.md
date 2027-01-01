@@ -4,7 +4,7 @@ This driver (`LANDISC.VXD` / `LANDISC.PDR`), user-mode iSCSI bridge daemon (`lan
 
 No Microsoft DDK/WDK files, Microsoft binaries, proprietary drivers, Wine/SafeDiscShim/SafeDiscLoader code, or disassembled code are copied into this repository, linked into the driver, or needed to build it.
 
-The Windows 95 DDK was consulted as a reference for interface facts only: the `DDB` member offsets and default values, the VMM control message numbers, and the documented VxD loading rules. Its linker was also run once, outside the repository, on LanDisc's own object code to check that `le_pack.py` produces an equivalent `LE` file. No DDK text, headers, samples, or tools are included here, and no Microsoft binary was disassembled.
+The Windows 95 DDK was consulted as a reference for interface facts only: the `DDB` member offsets and default values, the VMM control message numbers, and the documented VxD loading rules. Its linker was also run, outside the repository, on LanDisc's own object code to check that `le_pack.py` produces an equivalent `LE` file. No DDK text, headers, samples, or tools are included here, and no Microsoft binary was disassembled.
 
 ## Public Specifications & Documentation Consulted
 
